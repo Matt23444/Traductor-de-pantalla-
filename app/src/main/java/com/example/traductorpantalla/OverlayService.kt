@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -382,7 +383,6 @@ class OverlayService : Service() {
     private fun translateUnderLens() {
         val lens = lensView ?: return
         val myGeneration = ++generation
-        showPopup("Traduciendo…")
 
         val location = IntArray(2)
         lens.getLocationOnScreen(location)
@@ -403,6 +403,7 @@ class OverlayService : Service() {
             showPopup("No se pudo capturar la pantalla. Intenta mover la lente otra vez.")
             return
         }
+        showPopup("Traduciendo…")
 
         recognizer.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { text ->
@@ -445,38 +446,26 @@ class OverlayService : Service() {
     // ---------------------------------------------------------------- Ventana de traducción
 
     private fun showPopup(message: String) {
-        val lens = lensView ?: return
+        if (lensView == null) return
         removePopup()
 
-        val maxWidth = (screenW * 0.92f).toInt()
+        // La ventana ocupa exactamente el lugar de la lente: tapa el texto en inglés
+        // y el recuadro azul. El texto se achica solo si la traducción es larga.
         val tv = TextView(this).apply {
             text = message
-            textSize = 16f
             setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            this.maxWidth = maxWidth
-            maxHeight = screenH / 2
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#F2111827"))
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(8).toFloat()
             }
+            setAutoSizeTextTypeUniformWithConfiguration(8, 20, 1, TypedValue.COMPLEX_UNIT_SP)
         }
-        tv.measure(
-            View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(screenH / 2, View.MeasureSpec.AT_MOST)
-        )
-        val popupW = tv.measuredWidth
-        val popupH = tv.measuredHeight
-        val gap = dp(8)
-
-        // Encima del texto; si no cabe, debajo de la lente.
-        var y = lensParams.y - popupH - gap
-        if (y < dp(24)) y = lensParams.y + lens.height + gap
-        val x = lensParams.x.coerceIn(dp(8), (screenW - popupW - dp(8)).coerceAtLeast(dp(8)))
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            lensParams.width,
+            lensParams.height,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -485,8 +474,8 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            this.x = x
-            this.y = y
+            x = lensParams.x
+            y = lensParams.y
             if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
