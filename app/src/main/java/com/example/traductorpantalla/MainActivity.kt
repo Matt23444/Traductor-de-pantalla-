@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 "2. Cuando el sistema lo pida, permite la captura y elige «Toda la pantalla».\n" +
                 "3. Aparecerá un recuadro azul (la lente). Arrástralo sobre el texto en inglés y déjalo quieto un instante.\n" +
                 "4. Sobre el texto aparecerá una ventana con la traducción al español.\n\n" +
+                "• Botón AUTO (arriba a la izquierda): traduce de forma continua, verde = activado. El botón azul de al lado cambia la velocidad (0,5 / 1 / 1,5 / 3 segundos).\n" +
                 "• Esquina inferior derecha ◢: cambia el tamaño de la lente.\n" +
                 "• Esquina superior derecha ✕: cierra el traductor.\n\n" +
                 "La primera vez se descarga el idioma (unos 30 MB), así que necesitas internet. Después funciona sin conexión."

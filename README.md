@@ -23,6 +23,13 @@ y aparece encima una ventana con la traducción al español.
 3. Permite la captura de pantalla y elige **«Toda la pantalla»**.
 4. Arrastra el recuadro azul sobre el texto en inglés y déjalo quieto medio segundo.
 
+## Traducción automática
+
+Pulsa **AUTO** (arriba a la izquierda de la lente). Se pone verde y, cada 1,5 segundos por defecto, la app
+vuelve a leer el texto bajo la lente y actualiza la traducción si cambió. Vuelve a pulsarlo para desactivarlo.
+El botón azul de al lado cambia la velocidad: 0,5 / 1 / 1,5 / 3 segundos.
+Gasta más batería mientras está activo, sobre todo en la velocidad más rápida.
+
 ## Notas
 
 - La primera vez descarga el idioma (unos 30 MB); después funciona sin internet.

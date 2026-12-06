@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
@@ -59,6 +60,9 @@ class OverlayService : Service() {
         private const val CHANNEL_ID = "traductor_pantalla"
         private const val NOTIFICATION_ID = 1
         private const val HOVER_DELAY_MS = 500L
+        private const val AUTO_INTERVAL_MS = 1500L
+        private const val AUTO_CAPTURE_DELAY_MS = 150L
+        private const val AUTO_BUSY_TIMEOUT_MS = 6000L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -92,6 +96,25 @@ class OverlayService : Service() {
     private var stopping = false
 
     private val translateRunnable = Runnable { translateUnderLens() }
+
+    // Modo automático
+    private var autoMode = false
+    private var autoBusy = false
+    private var autoBusySince = 0L
+    private var touching = false
+    private var lastSource: String? = null
+    private var autoButton: TextView? = null
+    private var speedButton: TextView? = null
+    private val speeds = longArrayOf(500L, 1000L, 1500L, 3000L)
+    private var autoIntervalMs = AUTO_INTERVAL_MS
+
+    private val autoRunnable = object : Runnable {
+        override fun run() {
+            if (!autoMode || lensView == null) return
+            autoTick()
+            handler.postDelayed(this, autoIntervalMs)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -299,6 +322,38 @@ class OverlayService : Service() {
         }
         root.addView(close, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
 
+        // Botón de traducción automática (arriba a la izquierda)
+        val auto = TextView(this).apply {
+            text = "AUTO"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { setAutoMode(!autoMode) }
+        }
+        autoButton = auto
+        updateAutoButton()
+        root.addView(auto, FrameLayout.LayoutParams(dp(48), dp(28), Gravity.TOP or Gravity.START))
+
+        // Botón de velocidad (junto a AUTO): cambia cada cuánto se actualiza la traducción
+        val speed = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC3B82F6"))
+                cornerRadius = dp(14).toFloat()
+            }
+            setOnClickListener { cycleSpeed() }
+        }
+        speedButton = speed
+        updateSpeedButton()
+        root.addView(
+            speed,
+            FrameLayout.LayoutParams(dp(44), dp(28), Gravity.TOP or Gravity.START).apply {
+                leftMargin = dp(52)
+            }
+        )
+
         // Tirador para cambiar el tamaño (abajo a la derecha)
         val handle = TextView(this).apply {
             text = "◢"
@@ -327,6 +382,7 @@ class OverlayService : Service() {
                 dragStartY = lensParams.y
                 touchStartX = event.rawX
                 touchStartY = event.rawY
+                touching = true
                 cancelPendingTranslation()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -338,7 +394,10 @@ class OverlayService : Service() {
                 cancelPendingTranslation()
                 scheduleTranslation()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scheduleTranslation()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                scheduleTranslation()
+            }
         }
         return true
     }
@@ -351,6 +410,7 @@ class OverlayService : Service() {
                 resizeStartH = lensParams.height
                 touchStartX = event.rawX
                 touchStartY = event.rawY
+                touching = true
                 cancelPendingTranslation()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -362,13 +422,18 @@ class OverlayService : Service() {
                 cancelPendingTranslation()
                 scheduleTranslation()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scheduleTranslation()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                scheduleTranslation()
+            }
         }
         return true
     }
 
     private fun cancelPendingTranslation() {
         generation++
+        autoBusy = false
+        lastSource = null
         handler.removeCallbacks(translateRunnable)
         removePopup()
     }
@@ -383,6 +448,7 @@ class OverlayService : Service() {
     private fun translateUnderLens() {
         val lens = lensView ?: return
         val myGeneration = ++generation
+        autoBusy = false
 
         val location = IntArray(2)
         lens.getLocationOnScreen(location)
@@ -430,24 +496,132 @@ class OverlayService : Service() {
             .addOnSuccessListener {
                 translator.translate(source)
                     .addOnSuccessListener { spanish ->
-                        if (myGeneration == generation) showPopup(spanish)
+                        if (myGeneration == generation) {
+                            lastSource = source
+                            autoBusy = false
+                            showPopup(spanish)
+                        }
                     }
                     .addOnFailureListener {
-                        if (myGeneration == generation) showPopup("No pude traducir este texto.")
+                        if (myGeneration == generation) {
+                            autoBusy = false
+                            showPopup("No pude traducir este texto.")
+                        }
                     }
             }
             .addOnFailureListener {
                 if (myGeneration == generation) {
+                    autoBusy = false
                     showPopup("Falta descargar el idioma. Conéctate a internet e inténtalo de nuevo.")
                 }
             }
+    }
+
+    // ---------------------------------------------------------------- Modo automático
+
+    private fun updateAutoButton() {
+        autoButton?.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (autoMode) "#CC16A34A" else "#CC6B7280"))
+            cornerRadius = dp(14).toFloat()
+        }
+    }
+
+    private fun setAutoMode(enabled: Boolean) {
+        autoMode = enabled
+        updateAutoButton()
+        handler.removeCallbacks(autoRunnable)
+        if (enabled) handler.post(autoRunnable)
+    }
+
+    private fun updateSpeedButton() {
+        val seconds = autoIntervalMs / 1000f
+        speedButton?.text = (if (seconds % 1f == 0f) seconds.toInt().toString() else seconds.toString()
+            .replace('.', ',')) + " s"
+    }
+
+    private fun cycleSpeed() {
+        val next = (speeds.indexOf(autoIntervalMs) + 1) % speeds.size
+        autoIntervalMs = speeds[next]
+        updateSpeedButton()
+        if (autoMode) {
+            handler.removeCallbacks(autoRunnable)
+            handler.postDelayed(autoRunnable, autoIntervalMs)
+        }
+    }
+
+    private fun lensArea(lens: View): Rect {
+        val location = IntArray(2)
+        lens.getLocationOnScreen(location)
+        val inset = dp(6)
+        return Rect(
+            location[0] + inset,
+            location[1] + inset,
+            location[0] + lens.width - inset,
+            location[1] + lens.height - inset
+        )
+    }
+
+    /**
+     * Cada 1,5 s: oculta un instante la ventana de traducción para ver el texto original,
+     * lo lee y, solo si cambió, actualiza la traducción.
+     */
+    private fun autoTick() {
+        val lens = lensView ?: return
+        val now = SystemClock.uptimeMillis()
+        if (touching) return
+        if (autoBusy && now - autoBusySince < AUTO_BUSY_TIMEOUT_MS) return
+        autoBusy = true
+        autoBusySince = now
+
+        val myGeneration = ++generation
+        val hadPopup = popupView != null
+        popupView?.alpha = 0f
+
+        handler.postDelayed({
+            if (myGeneration != generation || lensView == null) {
+                popupView?.alpha = 1f
+                return@postDelayed
+            }
+            val bitmap = try {
+                cropFromLatest(lensArea(lens))
+            } catch (e: Exception) {
+                null
+            }
+            popupView?.alpha = 1f
+            if (bitmap == null) {
+                autoBusy = false
+                return@postDelayed
+            }
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { text ->
+                    if (myGeneration != generation) return@addOnSuccessListener
+                    val source = joinText(text)
+                    if (source.isBlank()) {
+                        lastSource = null
+                        removePopup()
+                        autoBusy = false
+                    } else if (source == lastSource && popupView != null) {
+                        autoBusy = false
+                    } else {
+                        translate(source, myGeneration)
+                    }
+                }
+                .addOnFailureListener {
+                    if (myGeneration == generation) autoBusy = false
+                }
+        }, if (hadPopup) AUTO_CAPTURE_DELAY_MS else 0L)
     }
 
     // ---------------------------------------------------------------- Ventana de traducción
 
     private fun showPopup(message: String) {
         if (lensView == null) return
-        removePopup()
+        // Si ya hay una ventana (modo automático), solo cambia el texto: sin parpadeo.
+        popupView?.let { existing ->
+            existing.text = message
+            existing.alpha = 1f
+            return
+        }
 
         // La ventana ocupa exactamente el lugar de la lente: tapa el texto en inglés
         // y el recuadro azul. El texto se achica solo si la traducción es larga.
