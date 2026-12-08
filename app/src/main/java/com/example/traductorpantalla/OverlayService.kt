@@ -105,6 +105,8 @@ class OverlayService : Service() {
     private var lastSource: String? = null
     private var autoButton: TextView? = null
     private var speedButton: TextView? = null
+    private var closeButton: TextView? = null
+    private var resizeHandle: TextView? = null
     private val speeds = longArrayOf(500L, 1000L, 1500L, 3000L)
     private var autoIntervalMs = AUTO_INTERVAL_MS
 
@@ -321,6 +323,7 @@ class OverlayService : Service() {
             setOnClickListener { stopSelf() }
         }
         root.addView(close, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
+        closeButton = close
 
         // Botón de traducción automática (arriba a la izquierda)
         val auto = TextView(this).apply {
@@ -367,6 +370,7 @@ class OverlayService : Service() {
             setOnTouchListener { _, event -> onResizeTouch(event) }
         }
         root.addView(handle, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.BOTTOM or Gravity.END))
+        resizeHandle = handle
 
         // Arrastrar la lente tocando cualquier parte del recuadro
         root.setOnTouchListener { _, event -> onDragTouch(root, event) }
@@ -474,7 +478,7 @@ class OverlayService : Service() {
         recognizer.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { text ->
                 if (myGeneration != generation) return@addOnSuccessListener
-                val source = joinText(text)
+                val source = joinText(text, excludedRects(area))
                 if (source.isBlank()) {
                     showPopup("No encontré texto en inglés aquí.")
                 } else {
@@ -486,10 +490,31 @@ class OverlayService : Service() {
             }
     }
 
-    private fun joinText(text: Text): String =
+    /** Une el texto leído, ignorando las palabras que caen encima de los botones de la lente. */
+    private fun joinText(text: Text, excluded: List<Rect> = emptyList()): String =
         text.textBlocks.joinToString("\n") { block ->
-            block.lines.joinToString(" ") { it.text }
+            block.lines.joinToString(" ") { line ->
+                line.elements.filter { element ->
+                    val box = element.boundingBox
+                    box == null || excluded.none { it.contains(box.centerX(), box.centerY()) }
+                }.joinToString(" ") { it.text }
+            }
+        }.lines().filter { it.isNotBlank() }.joinToString("\n")
+
+    /** Zonas de los botones (AUTO, velocidad, ✕ y ◢) en coordenadas de la imagen recortada. */
+    private fun excludedRects(area: Rect): List<Rect> {
+        val pad = dp(2)
+        val loc = IntArray(2)
+        return listOfNotNull(autoButton, speedButton, closeButton, resizeHandle).map { view ->
+            view.getLocationOnScreen(loc)
+            Rect(
+                loc[0] - area.left - pad,
+                loc[1] - area.top - pad,
+                loc[0] + view.width - area.left + pad,
+                loc[1] + view.height - area.top + pad
+            )
         }
+    }
 
     private fun translate(source: String, myGeneration: Int) {
         translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
@@ -595,7 +620,7 @@ class OverlayService : Service() {
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { text ->
                     if (myGeneration != generation) return@addOnSuccessListener
-                    val source = joinText(text)
+                    val source = joinText(text, excludedRects(lensArea(lens)))
                     if (source.isBlank()) {
                         lastSource = null
                         removePopup()
