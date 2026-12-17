@@ -8,73 +8,101 @@
 </head><body>
 <script type="module">
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 
 const W = 864;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-renderer.setSize(W, W);
-renderer.setPixelRatio(1);
-renderer.setClearColor(0x000000, 0);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.setSize(W, W); renderer.setPixelRatio(1); renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
+const effect = new OutlineEffect(renderer, { defaultThickness: .0042, defaultColor: [.12, .06, .22], defaultAlpha: 1, defaultKeepAlive: true });
 
 const scene = new THREE.Scene();
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-const root = new THREE.Group();
-scene.add(root);
+const root = new THREE.Group(); scene.add(root);
 
-// ---------------------------------------------------------------- materiales
-const M = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .5, metalness: 0, envMapIntensity: .55, ...o });
-const skin = M('#FFD2BC', { roughness: .55, sheen: 1, sheenColor: new THREE.Color('#FF7F6A'), sheenRoughness: .45,
-  emissive: new THREE.Color('#FF8A72'), emissiveIntensity: .38 });
-const skinD = M('#F7BFA4', { roughness: .7, emissive: new THREE.Color('#FF8A72'), emissiveIntensity: .22 });
-const hairOpts = { roughness: .3, clearcoat: .8, clearcoatRoughness: .2, sheen: .8, sheenColor: new THREE.Color('#9d8cff') };
-const hairMain = M('#4B3B9E', hairOpts);
-const hairDark = M('#31256F', hairOpts);
-const hairLight = M('#6A56C9', hairOpts);
-const white = M('#FFFFFF', { roughness: .55, sheen: .5, sheenColor: new THREE.Color('#e6dcff') });
-const dress = M('#1F1A45', { roughness: .6, sheen: .35, sheenColor: new THREE.Color('#5a4ca8') });
-const pink = M('#FF5C93', { roughness: .25, clearcoat: 1, clearcoatRoughness: .15 });
-const pinkD = M('#E03478', { roughness: .3, clearcoat: .8 });
+// ---------------------------------------------------------------- materiales toon (bandas de sombra)
+const ramp = new THREE.DataTexture(new Uint8Array([105, 170, 232, 255]), 4, 1, THREE.RedFormat);
+ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+const T = (color, ol = [.12, .06, .22], o = {}) => {
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: ramp, ...o });
+  m.userData.outlineParameters = { color: ol, thickness: o.thick ?? .0042, keepAlive: true };
+  return m;
+};
+const OLH = [.10, .05, .30], OLS = [.62, .30, .27], OLW = [.46, .40, .62], OLP = [.62, .08, .30], OLD = [.07, .04, .16];
+const skin = T('#FFDCC8', OLS, { emissive: new THREE.Color('#ff8f7a'), emissiveIntensity: .16 });
+const hairMain = T('#7B5CF6', OLH, { emissive: new THREE.Color('#5a42d0'), emissiveIntensity: .5 });
+const hairTail = T('#8466FF', OLH, { emissive: new THREE.Color('#7058f0'), emissiveIntensity: .75 });
+const hairDark = T('#5A3FD6', OLH, { emissive: new THREE.Color('#2a1c80'), emissiveIntensity: .25 });
+const hairLight = T('#A58BFF', OLH, { emissive: new THREE.Color('#6a54e0'), emissiveIntensity: .45 });
+const white = T('#FFFFFF', OLW, { emissive: new THREE.Color('#b7a9e8'), emissiveIntensity: .22 });
+const dress = T('#3A2F7A', OLD, { emissive: new THREE.Color('#1b1450'), emissiveIntensity: .4 });
+const pink = T('#FF6FA3', OLP, { emissive: new THREE.Color('#c0305f'), emissiveIntensity: .25 });
+const pinkD = T('#EE4A86', OLP, { emissive: new THREE.Color('#a02050'), emissiveIntensity: .25 });
+const glint = new THREE.MeshBasicMaterial({ color: '#E4DAFF', transparent: true, opacity: .75, depthWrite: false });
+glint.userData.outlineParameters = { visible: false };
 
 // ---------------------------------------------------------------- utilidades
 const sph = (r = 1, ws = 48, hs = 32) => new THREE.SphereGeometry(r, ws, hs);
 function add(geo, mat, pos = [0, 0, 0], scl = [1, 1, 1], rot = [0, 0, 0], parent = root) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(...pos); m.scale.set(...scl); m.rotation.set(...rot);
-  m.castShadow = true; m.receiveShadow = true;
-  parent.add(m); return m;
+  m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
 }
-function limb(a, b, r0, r1, mat) {
-  const A = new THREE.Vector3(...a), Bv = new THREE.Vector3(...b);
-  const len = A.distanceTo(Bv);
-  const g = new THREE.CylinderGeometry(r1, r0, len, 32, 1);
-  const m = new THREE.Mesh(g, mat);
-  m.position.copy(A).add(Bv).multiplyScalar(.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv.clone().sub(A).normalize());
-  m.castShadow = true; m.receiveShadow = true; root.add(m); return m;
+function dropGeo() {              // gota: redonda arriba, punta abajo
+  const pts = [], n = 28;
+  for (let i = 0; i <= n; i++) { const s = i / n; pts.push(new THREE.Vector2(Math.max(.5 * Math.sin(Math.PI * Math.pow(s, .62)), 1e-4), -s)); }
+  return new THREE.LatheGeometry(pts, 32);
 }
-// cabeza: elipsoide (a,b,c)
-const HA = 1, HB = .95, HC = .97;
-function onHead(x, y, off = .012) {
-  const t = 1 - (x / HA) ** 2 - (y / HB) ** 2;
-  const z = HC * Math.sqrt(Math.max(t, 0));
-  const n = new THREE.Vector3(x / (HA * HA), y / (HB * HB), z / (HC * HC)).normalize();
-  return { p: new THREE.Vector3(x, y, z).addScaledVector(n, off), n };
-}
-function decal(tex, x, y, w, h, off = .012, order = 2) {
-  const { p, n } = onHead(x, y, off);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
-  m.position.copy(p); m.lookAt(p.clone().add(n)); m.renderOrder = order; root.add(m); return m;
+const DROP = dropGeo();
+function taperTube(points, prof, radial = 20, seg = 64, flat = 1) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+  const frames = curve.computeFrenetFrames(seg, false);
+  const rAt = (t) => { for (let i = 1; i < prof.length; i++) if (t <= prof[i][0]) { const [t0, r0] = prof[i - 1], [t1, r1] = prof[i]; const k = (t - t0) / (t1 - t0); return r0 + (r1 - r0) * (k * k * (3 - 2 * k)); } return prof[prof.length - 1][1]; };
+  const pos = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg, P = curve.getPointAt(t), r = Math.max(rAt(t), .002), N = frames.normals[i], B = frames.binormals[i];
+    for (let j = 0; j < radial; j++) {
+      const a = j / radial * Math.PI * 2;
+      pos.push(P.x + (Math.cos(a) * N.x * r * flat + Math.sin(a) * B.x * r), P.y + (Math.cos(a) * N.y * r * flat + Math.sin(a) * B.y * r), P.z + (Math.cos(a) * N.z * r * flat + Math.sin(a) * B.z * r));
+    }
+  }
+  for (let i = 0; i < seg; i++) for (let j = 0; j < radial; j++) {
+    const a = i * radial + j, b = i * radial + (j + 1) % radial, c = (i + 1) * radial + j, d = (i + 1) * radial + (j + 1) % radial;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 const tex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 const mk = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); return c; };
 const ellp = (g, cx, cy, rx, ry) => { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); };
+
+// ---------------------------------------------------------------- cabeza (mandíbula más fina)
+const HA = 1.09, HB = .96, HC = .98;
+const headGeo = new THREE.SphereGeometry(1, 128, 96);
+{
+  const p = headGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y < 0) { const t = Math.min(1, -y); const k = 1 - .16 * Math.pow(t, 1.4); p.setX(i, x * k); p.setZ(i, z * (1 - .1 * Math.pow(t, 1.4))); p.setY(i, y * (1 + .03 * t)); }
+  }
+  headGeo.computeVertexNormals();
+}
+const head = add(headGeo, skin, [0, 0, 0], [HA, HB, HC]);
+head.updateMatrixWorld(true);
+const ray = new THREE.Raycaster();
+function surf(x, y, off = .012) {
+  ray.set(new THREE.Vector3(x, y, 6), new THREE.Vector3(0, 0, -1));
+  const hit = ray.intersectObject(head, false)[0];
+  const n = hit.face.normal.clone().applyNormalMatrix(head.normalMatrix).normalize();
+  return { p: hit.point.clone().addScaledVector(n, off), n };
+}
+function decal(texture, x, y, w, h, off = .012, order = 2, rz = 0) {
+  const { p, n } = surf(x, y, off);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }));
+  m.material.userData.outlineParameters = { visible: false };
+  m.position.copy(p); m.lookAt(p.clone().add(n)); m.rotateZ(rz); m.renderOrder = order; root.add(m); return m;
+}
 
 // ---------------------------------------------------------------- texturas de la cara
 function eyeTex(flip) {
@@ -83,170 +111,171 @@ function eyeTex(flip) {
     const cx = 180, cy = 206;
     g.save(); ellp(g, cx, cy, 92, 124); g.clip();
     g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h);
-    let gr = g.createLinearGradient(0, cy - 124, 0, cy - 30);
-    gr.addColorStop(0, 'rgba(150,128,205,.55)'); gr.addColorStop(1, 'rgba(150,128,205,0)');
+    let gr = g.createLinearGradient(0, cy - 124, 0, cy - 20);
+    gr.addColorStop(0, 'rgba(165,140,215,.65)'); gr.addColorStop(1, 'rgba(165,140,215,0)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    // iris
-    ellp(g, cx, cy + 12, 80, 106);
-    gr = g.createRadialGradient(cx, cy + 66, 4, cx, cy + 66, 150);
-    gr.addColorStop(0, '#B8F4FF'); gr.addColorStop(.45, '#4BA8F0'); gr.addColorStop(1, '#233CA6');
+    ellp(g, cx, cy + 8, 82, 112);
+    gr = g.createRadialGradient(cx, cy + 70, 6, cx, cy + 70, 156);
+    gr.addColorStop(0, '#CFF7FF'); gr.addColorStop(.38, '#58B4FF'); gr.addColorStop(.8, '#3A62D8'); gr.addColorStop(1, '#27339B');
     g.fillStyle = gr; g.fill();
-    g.save(); ellp(g, cx, cy + 12, 80, 106); g.clip();
-    ellp(g, cx, cy - 66, 76, 46); g.fillStyle = 'rgba(28,24,96,.55)'; g.fill();
+    g.lineWidth = 8; g.strokeStyle = '#1D2273'; g.stroke();
+    g.save(); ellp(g, cx, cy + 8, 82, 112); g.clip();
+    ellp(g, cx, cy - 74, 80, 52); g.fillStyle = 'rgba(25,20,100,.55)'; g.fill();
     g.restore();
-    ellp(g, cx, cy + 16, 36, 56); g.fillStyle = '#10103A'; g.fill();
-    ellp(g, cx + 34, cy - 66, 33, 38); g.fillStyle = '#fff'; g.fill();
-    ellp(g, cx - 38, cy + 54, 17, 17); g.fillStyle = 'rgba(255,255,255,.95)'; g.fill();
-    g.beginPath(); const sx = cx - 42, sy = cy - 6, r = 17;
-    g.moveTo(sx, sy - r); g.quadraticCurveTo(sx + 3, sy - 3, sx + r, sy); g.quadraticCurveTo(sx + 3, sy + 3, sx, sy + r);
-    g.quadraticCurveTo(sx - 3, sy + 3, sx - r, sy); g.quadraticCurveTo(sx - 3, sy - 3, sx, sy - r);
-    g.fillStyle = 'rgba(255,255,255,.95)'; g.fill();
-    g.strokeStyle = 'rgba(200,244,255,.75)'; g.lineWidth = 6; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx - 52, cy + 88); g.quadraticCurveTo(cx, cy + 114, cx + 52, cy + 88); g.stroke();
+    ellp(g, cx, cy + 12, 38, 58); g.fillStyle = '#0E0E36'; g.fill();
+    ellp(g, cx + 36, cy - 70, 34, 40); g.fillStyle = '#fff'; g.fill();
+    ellp(g, cx - 40, cy + 56, 17, 17); g.fillStyle = 'rgba(255,255,255,.95)'; g.fill();
+    ellp(g, cx + 30, cy + 40, 8, 8); g.fillStyle = 'rgba(255,255,255,.8)'; g.fill();
+    g.strokeStyle = 'rgba(210,248,255,.8)'; g.lineWidth = 7; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - 54, cy + 90); g.quadraticCurveTo(cx, cy + 116, cx + 54, cy + 90); g.stroke();
     g.restore();
-    // pestañas
-    g.strokeStyle = '#17123D'; g.lineCap = 'round'; g.lineJoin = 'round';
-    g.lineWidth = 26; g.beginPath(); g.moveTo(86, 124); g.bezierCurveTo(112, 4, 248, 4, 274, 124); g.stroke();
-    g.lineWidth = 17; g.beginPath(); g.moveTo(90, 122); g.quadraticCurveTo(62, 112, 40, 66); g.stroke();
-    g.lineWidth = 11; g.beginPath(); g.moveTo(112, 62); g.lineTo(88, 34); g.stroke();
-    g.strokeStyle = 'rgba(120,80,80,.6)'; g.lineWidth = 6;
-    g.beginPath(); g.moveTo(98, 330); g.quadraticCurveTo(180, 352, 262, 330); g.stroke();
+    g.strokeStyle = '#1A1240'; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.lineWidth = 22; g.beginPath(); g.moveTo(86, 138); g.bezierCurveTo(104, 12, 256, 4, 278, 112); g.stroke();
+    g.lineWidth = 13; g.beginPath(); g.moveTo(88, 132); g.quadraticCurveTo(58, 122, 40, 84); g.stroke();
+    g.lineWidth = 9; g.beginPath(); g.moveTo(118, 66); g.lineTo(98, 40); g.stroke();
   }));
 }
 const eyeL = eyeTex(false), eyeR = eyeTex(true);
 const blushTex = tex(mk(128, 128, (g) => {
   const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62);
-  gr.addColorStop(0, 'rgba(255,100,145,.9)'); gr.addColorStop(1, 'rgba(255,100,145,0)');
+  gr.addColorStop(0, 'rgba(255,92,140,.85)'); gr.addColorStop(.7, 'rgba(255,92,140,.45)'); gr.addColorStop(1, 'rgba(255,92,140,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 5; g.lineCap = 'round';
+  for (const dx of [-14, 0, 14]) { g.beginPath(); g.moveTo(54 + dx, 54); g.lineTo(64 + dx, 72); g.stroke(); }
 }));
 const mouthTex = tex(mk(256, 170, (g) => {
-  g.beginPath(); g.moveTo(34, 38); g.quadraticCurveTo(128, 74, 222, 38); g.quadraticCurveTo(206, 156, 128, 156); g.quadraticCurveTo(50, 156, 34, 38); g.closePath();
-  g.fillStyle = '#A8324F'; g.fill();
+  g.beginPath(); g.moveTo(40, 40); g.quadraticCurveTo(128, 66, 216, 40); g.quadraticCurveTo(204, 150, 128, 150); g.quadraticCurveTo(52, 150, 40, 40); g.closePath();
+  g.fillStyle = '#B63A58'; g.fill();
   g.save(); g.clip();
-  g.fillStyle = '#FFFFFF'; g.beginPath(); g.moveTo(30, 30); g.quadraticCurveTo(128, 70, 226, 30); g.lineTo(220, 74); g.quadraticCurveTo(128, 104, 36, 74); g.fill();
-  ellp(g, 128, 142, 58, 32); g.fillStyle = '#FF8CA3'; g.fill();
+  g.fillStyle = '#FFFFFF'; g.beginPath(); g.moveTo(30, 30); g.quadraticCurveTo(128, 62, 226, 30); g.lineTo(218, 70); g.quadraticCurveTo(128, 94, 38, 70); g.fill();
+  ellp(g, 128, 142, 58, 34); g.fillStyle = '#FF8CA3'; g.fill();
   g.restore();
-  g.strokeStyle = '#7E2640'; g.lineWidth = 9; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(30, 36); g.quadraticCurveTo(128, 78, 226, 36); g.stroke();
+  g.strokeStyle = '#7A2440'; g.lineWidth = 10; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(32, 36); g.quadraticCurveTo(128, 72, 224, 36); g.stroke();
 }));
-
-// ---------------------------------------------------------------- cabeza y cara
-add(sph(1, 96, 64), skin, [0, 0, 0], [HA, HB, HC]);
-decal(eyeL, -.385, -.1, .74, .83, .014);
-decal(eyeR, .385, -.1, .74, .83, .014);
-decal(blushTex, -.64, -.42, .52, .34, .01, 1);
-decal(blushTex, .64, -.42, .52, .34, .01, 1);
-decal(mouthTex, 0, -.56, .42, .28, .012);
-add(sph(.035, 16, 12), skinD, [0, -.285, .9], [1, .8, .7]);   // naricita
+decal(eyeL, -.41, -.13, .88, .99, .014);
+decal(eyeR, .41, -.13, .88, .99, .014);
+decal(blushTex, -.68, -.43, .5, .32, .01, 1);
+decal(blushTex, .68, -.43, .5, .32, .01, 1);
+decal(mouthTex, 0, -.57, .3, .2, .012);
 
 // ---------------------------------------------------------------- pelo
-add(sph(1, 64, 48), hairDark, [0, -.55, -.62], [1.2, 1.45, .62]);
-const cap = new THREE.Mesh(new THREE.SphereGeometry(1.05, 96, 64, 0, Math.PI * 2, 0, 1.3), hairMain);
-cap.scale.set(1, .97, .99); cap.rotation.x = -.42; cap.castShadow = true; cap.receiveShadow = true; root.add(cap);
-add(sph(1, 32, 24), hairMain, [-1.02, -.5, .1], [.2, .9, .27], [0, 0, .07]);
-add(sph(1, 32, 24), hairMain, [1.02, -.5, .1], [.2, .9, .27], [0, 0, -.07]);
-add(sph(1, 24, 16), hairLight, [-1.06, -1.28, .12], [.14, .3, .2], [0, 0, .1]);
-add(sph(1, 24, 16), hairLight, [1.06, -1.28, .12], [.14, .3, .2], [0, 0, -.1]);
-// flequillo
-for (let i = -3; i <= 3; i++) {
-  const x = i * .27, y = .74 - Math.abs(x) * .16 - (i % 2 ? 0 : .04);
-  const { p, n } = onHead(x, y, .07);
-  const s = new THREE.Mesh(sph(1, 32, 24), i % 2 ? hairMain : hairDark);
-  s.position.copy(p); s.lookAt(p.clone().add(n)); s.rotateZ(x * .42);
-  s.scale.set(.2, .38, .13); s.castShadow = true; s.receiveShadow = true; root.add(s);
+const hg = new THREE.Group(); root.add(hg);
+add(sph(1, 64, 48), hairDark, [0, -.5, -.6], [1.3, 1.5, .66]);                        // masa de atrás
+const capMesh = new THREE.Mesh(new THREE.SphereGeometry(1.07, 96, 64, 0, Math.PI * 2, 0, 1.6), hairMain);
+capMesh.scale.set(1.12, 1.0, 1.0); capMesh.rotation.x = -.62; capMesh.castShadow = true; capMesh.receiveShadow = true; root.add(capMesh);
+{ // brillo de "anillo angelical"
+  const band = new THREE.Mesh(new THREE.SphereGeometry(1.085, 64, 6, Math.PI / 2 - 1.05, 2.1, .5, .18), glint);
+  band.scale.set(1.12, 1.0, 1.0); band.rotation.x = -.62; root.add(band);
+  const band2 = new THREE.Mesh(new THREE.SphereGeometry(1.085, 48, 4, Math.PI / 2 - .45, .9, .84, .06), glint);
+  band2.scale.set(1.12, 1.0, 1.0); band2.rotation.x = -.62; root.add(band2);
 }
-for (const sx of [-1, 1]) {   // mechones al centro en V
-  const { p, n } = onHead(sx * .085, .58, .09);
-  const s = new THREE.Mesh(sph(1, 32, 24), hairLight);
-  s.position.copy(p); s.lookAt(p.clone().add(n)); s.rotateZ(sx * .28); s.scale.set(.13, .33, .1);
-  s.castShadow = true; root.add(s);
+function lock(x, y, w, l, t, mat, sweep, nOff = .06, tilt = .25) {
+  const { p, n } = surf(x, y, nOff);
+  const m = new THREE.Mesh(DROP, mat);
+  m.position.copy(p); m.lookAt(p.clone().add(n)); m.rotateZ(sweep); m.rotateX(tilt);
+  m.scale.set(w, l, t); m.castShadow = true; m.receiveShadow = true; root.add(m); return m;
+}
+// flequillo: mechones con punta
+const bangs = [[-.88, .4, .3, .92, -.55], [-.6, .58, .33, 1.0, -.32], [-.3, .7, .32, .98, -.14], [0, .74, .3, .88, 0], [.3, .7, .32, .98, .14], [.6, .58, .33, 1.0, .32], [.88, .4, .3, .92, .55]];
+bangs.forEach(([x, y, w, l, s], i) => lock(x, y, w, l, .24, i % 2 ? hairMain : hairLight, s, .17, .12));
+lock(-.13, .74, .17, .62, .2, hairDark, -.1, .21, .12); lock(.13, .74, .17, .62, .2, hairDark, .1, .21, .12);
+// mechones laterales largos
+for (const s of [-1, 1]) {
+  const { p, n } = surf(s * .9, .24, .1);
+  const m = new THREE.Mesh(DROP, hairMain);
+  m.position.copy(p); m.lookAt(p.clone().add(n)); m.rotateZ(s * .1); m.scale.set(.34, 1.45, .26); m.castShadow = true; root.add(m);
+}
+// coletas
+const tails = [];
+for (const s of [-1, 1]) {
+  const g = taperTube([[s * 1.06, .5, -.1], [s * 1.5, .15, -.12], [s * 1.7, -.5, -.02], [s * 1.62, -1.15, .12], [s * 1.34, -1.6, .26], [s * 1.1, -1.62, .3]],
+    [[0, .17], [.25, .33], [.6, .3], [.85, .17], [1, .01]], 28, 72);
+  const m = new THREE.Mesh(g, hairTail); m.castShadow = true; m.receiveShadow = true; root.add(m);
+  // reflejo en la coleta
+  const hg2 = taperTube([[s * 1.62, .08, .22], [s * 1.84, -.48, .28], [s * 1.76, -1.0, .34]], [[0, .02], [.3, .06], [.7, .05], [1, .0]], 10, 30);
+  const hm = new THREE.Mesh(hg2, glint); root.add(hm);
+  // lazo que sujeta la coleta
+  const b = new THREE.Group(); b.position.set(s * 1.16, .5, .05); b.rotation.z = -s * .5; root.add(b);
+  add(sph(1, 32, 24), pink, [-.2, 0, 0], [.24, .17, .1], [0, 0, .3], b);
+  add(sph(1, 32, 24), pink, [.2, 0, 0], [.24, .17, .1], [0, 0, -.3], b);
+  add(sph(.1, 24, 16), pinkD, [0, 0, .06], [1, 1, .9], [0, 0, 0], b);
 }
 // ahoge
 {
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, .93, .02), new THREE.Vector3(.05, 1.18, .02), new THREE.Vector3(-.12, 1.38, .02),
-    new THREE.Vector3(-.28, 1.34, .02), new THREE.Vector3(-.26, 1.2, .02)]);
-  const t = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, .055, 14, false), hairLight);
-  t.castShadow = true; root.add(t);
-  const tip = add(sph(.055, 16, 12), hairLight, [-.26, 1.2, .02]);
+  const g = taperTube([[0, .98, .05], [.06, 1.22, .05], [-.1, 1.45, .05], [-.3, 1.46, .05], [-.34, 1.3, .05]], [[0, .05], [.6, .045], [1, .012]], 14, 40);
+  const m = new THREE.Mesh(g, hairLight); root.add(m);
 }
 
 // ---------------------------------------------------------------- diadema de maid
-const band = new THREE.Group();
-band.position.set(0, .0, 0); band.rotation.x = .5; band.scale.set(1.1, 1.06, 1.09); root.add(band);
-add(new THREE.TorusGeometry(1, .095, 24, 110, Math.PI), white, [0, 0, 0], [1, 1, 1], [0, 0, 0], band);
-add(new THREE.TorusGeometry(1.0, .035, 16, 100, Math.PI * .92), pink, [0, 0, .09], [1, 1, 1], [0, 0, Math.PI * .04], band);
-for (let k = 0; k < 17; k++) {
-  const a = Math.PI * (k + .5) / 17;
-  add(sph(.115, 24, 16), white, [Math.cos(a) * 1.06, Math.sin(a) * 1.06, .0], [1, 1, 1.25], [0, 0, 0], band);
-  add(sph(.07, 16, 12), white, [Math.cos(a) * 1.0, Math.sin(a) * 1.0, .13], [1, 1, 1], [0, 0, 0], band);
+const band = new THREE.Group(); band.rotation.x = .52; band.scale.set(1.2, 1.07, 1.1); root.add(band);
+add(new THREE.TorusGeometry(1, .09, 24, 110, Math.PI), white, [0, 0, 0], [1, 1, 1], [0, 0, 0], band);
+add(new THREE.TorusGeometry(1.0, .03, 16, 100, Math.PI * .9), pink, [0, 0, .095], [1, 1, 1], [0, 0, Math.PI * .05], band);
+for (let k = 0; k < 22; k++) {
+  const a = Math.PI * (k + .5) / 22;
+  add(sph(.095, 20, 14), white, [Math.cos(a) * 1.07, Math.sin(a) * 1.07, .0], [1, 1, 1.5], [0, 0, 0], band);
 }
-// lazo de la diadema (izquierda)
 {
-  const a = Math.PI * .78, bx = Math.cos(a) * 1.0, by = Math.sin(a) * 1.0;
-  const g = new THREE.Group(); g.position.set(bx * 1.01, by * 1.01, .2); g.rotation.z = .35; band.add(g);
+  const a = Math.PI * .8, g = new THREE.Group(); g.position.set(Math.cos(a) * 1.02, Math.sin(a) * 1.02, .22); g.rotation.z = .3; band.add(g);
   add(sph(1, 32, 24), pink, [-.17, 0, 0], [.2, .15, .08], [0, 0, .25], g);
   add(sph(1, 32, 24), pink, [.17, 0, 0], [.2, .15, .08], [0, 0, -.25], g);
   add(sph(.07, 24, 16), pinkD, [0, 0, .03], [1, 1, .9], [0, 0, 0], g);
-  add(sph(1, 24, 16), pinkD, [-.06, -.17, -.01], [.05, .17, .04], [0, 0, .25], g);
-  add(sph(1, 24, 16), pinkD, [.06, -.17, -.01], [.05, .17, .04], [0, 0, -.25], g);
 }
 
 // ---------------------------------------------------------------- cuerpo
-add(new THREE.CylinderGeometry(.2, .25, .5, 32), skinD, [0, -.98, 0]);
-add(new THREE.CylinderGeometry(.52, 1.16, 1.5, 64, 1), dress, [0, -1.72, 0]);
-const apron = new THREE.Mesh(new THREE.CylinderGeometry(.535, 1.185, 1.5, 64, 1, true, -.82, 1.64), white);
-apron.material.side = THREE.DoubleSide; apron.position.set(0, -1.72, 0); apron.castShadow = true; apron.receiveShadow = true; root.add(apron);
-// mangas abullonadas
-for (const sx of [-1, 1]) {
-  add(sph(.34, 48, 32), dress, [sx * .66, -1.28, -.02], [1, .85, .95]);
-  limb([sx * .7, -1.34, .02], [sx * .36, -1.74, .96], .2, .15, dress);
-  add(new THREE.TorusGeometry(.17, .07, 16, 32), white, [sx * .34, -1.76, .99], [1, 1, 1], [Math.PI * .42, sx * .5, 0]);
-  add(sph(.15, 32, 24), skin, [sx * .27, -1.78, 1.08]);
+add(new THREE.CylinderGeometry(.19, .23, .5, 32), skin, [0, -1.0, 0]);
+add(sph(1, 64, 48), dress, [0, -1.85, -.02], [.8, .8, .56]);                                  // torso
+add(new THREE.CylinderGeometry(.74, 1.55, 1.7, 64, 1), dress, [0, -3.0, 0]);                  // falda
+add(new THREE.CylinderGeometry(.79, 1.6, 1.7, 64, 1, true, -.9, 1.8), white, [0, -3.0, .012]);  // delantal
+{ // babero blanco del delantal
+  const g = new THREE.SphereGeometry(1, 48, 32, Math.PI / 2 - .78, 1.56, .5, 1.9);
+  const m = new THREE.Mesh(g, white); m.material.side = THREE.DoubleSide; m.position.set(0, -1.95, -.02); m.scale.set(.82, .92, .58);
+  m.castShadow = true; m.receiveShadow = true; root.add(m);
 }
-// corazón entre las manos
-{
+for (const sx of [-1, 1]) {
+  add(sph(.34, 48, 32), dress, [sx * .76, -1.42, -.02], [1, .88, .95]);                        // manga abullonada
+  add(new THREE.TorusGeometry(.26, .06, 16, 40), white, [sx * .8, -1.6, .02], [1, 1, 1], [Math.PI / 2 - .2, 0, sx * .12]);
+  const arm = taperTube([[sx * .8, -1.6, .03], [sx * .66, -1.95, .4], [sx * .36, -2.0, .8]], [[0, .15], [1, .12]], 20, 24);
+  const am = new THREE.Mesh(arm, skin); am.castShadow = true; root.add(am);
+  add(sph(.14, 32, 24), skin, [sx * .3, -2.0, .86]);                                          // mano
+}
+{ // corazón
   const s = new THREE.Shape(); const k = .5;
   s.moveTo(0, -k * .95); s.bezierCurveTo(-k * 1.7, k * .2, -k * .9, k * 1.3, 0, k * .45);
   s.bezierCurveTo(k * .9, k * 1.3, k * 1.7, k * .2, 0, -k * .95);
-  const g = new THREE.ExtrudeGeometry(s, { depth: .12, bevelEnabled: true, bevelThickness: .07, bevelSize: .06, bevelSegments: 8, curveSegments: 32 });
-  g.center();
-  add(g, pink, [0, -1.72, 1.2], [.62, .62, .62], [-.12, 0, 0]);
+  const g = new THREE.ExtrudeGeometry(s, { depth: .12, bevelEnabled: true, bevelThickness: .06, bevelSize: .05, bevelSegments: 6, curveSegments: 24 });
+  g.center(); add(g, pink, [0, -1.98, 1.02], [.5, .5, .5], [-.1, 0, 0]);
 }
-// cinta del delantal
-add(new THREE.TorusGeometry(.765, .045, 16, 80), pinkD, [0, -1.48, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
 // cuello de encaje
-add(new THREE.TorusGeometry(.46, .085, 20, 64), white, [0, -1.05, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
-for (let k = 0; k < 15; k++) {
-  const a = (-72 + k * 144 / 14) * Math.PI / 180;
-  add(sph(.11, 20, 14), white, [Math.sin(a) * .55, -1.1, Math.cos(a) * .55], [1, .8, 1]);
+add(new THREE.TorusGeometry(.44, .08, 20, 64), white, [0, -1.12, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
+for (let k = 0; k < 17; k++) {
+  const a = (-80 + k * 160 / 16) * Math.PI / 180;
+  add(sph(.095, 20, 14), white, [Math.sin(a) * .52, -1.16, Math.cos(a) * .52], [1, .85, 1]);
 }
-// lazo grande
-{
-  const g = new THREE.Group(); g.position.set(0, -1.2, .56); g.rotation.x = -.18; root.add(g);
-  add(sph(1, 40, 28), pink, [-.2, 0, 0], [.27, .19, .1], [0, 0, .22], g);
-  add(sph(1, 40, 28), pink, [.2, 0, 0], [.27, .19, .1], [0, 0, -.22], g);
+{ // lazo del pecho
+  const g = new THREE.Group(); g.position.set(0, -1.34, .58); g.rotation.x = -.2; root.add(g);
+  add(sph(1, 40, 28), pink, [-.2, 0, 0], [.26, .18, .1], [0, 0, .22], g);
+  add(sph(1, 40, 28), pink, [.2, 0, 0], [.26, .18, .1], [0, 0, -.22], g);
   add(sph(.1, 32, 24), pinkD, [0, 0, .04], [1, 1, .9], [0, 0, 0], g);
-  add(sph(1, 24, 16), pinkD, [-.08, -.25, 0], [.07, .25, .045], [0, 0, .2], g);
-  add(sph(1, 24, 16), pinkD, [.08, -.25, 0], [.07, .25, .045], [0, 0, -.2], g);
+  add(sph(1, 24, 16), pinkD, [-.08, -.24, 0], [.07, .24, .045], [0, 0, .2], g);
+  add(sph(1, 24, 16), pinkD, [.08, -.24, 0], [.07, .24, .045], [0, 0, -.2], g);
 }
 
 // ---------------------------------------------------------------- luces y cámara
-scene.add(new THREE.HemisphereLight('#ffffff', '#ffc4de', .85));
-const key = new THREE.DirectionalLight('#fff4ec', 2.4);
-key.position.set(3.2, 5, 6.5); key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .02; key.shadow.radius = 5;
+scene.add(new THREE.AmbientLight('#ffffff', .62));
+const key = new THREE.DirectionalLight('#fff4ec', 1.45);
+key.position.set(3, 5, 6.5); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0006; key.shadow.normalBias = .03;
 Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 });
 scene.add(key);
-const fill = new THREE.DirectionalLight('#ffd3ea', .75); fill.position.set(-4, 1, 5); scene.add(fill);
-const rim1 = new THREE.DirectionalLight('#9bd6ff', 1.4); rim1.position.set(-3.5, 3, -5); scene.add(rim1);
-const rim2 = new THREE.DirectionalLight('#ff9fcf', 1.1); rim2.position.set(4, 2, -4); scene.add(rim2);
+const fill = new THREE.DirectionalLight('#ffd0e8', .5); fill.position.set(-4, 1, 5); scene.add(fill);
+const rim1 = new THREE.DirectionalLight('#a8dcff', 1.0); rim1.position.set(-3.5, 3, -5); scene.add(rim1);
+const rim2 = new THREE.DirectionalLight('#ffa8d4', .9); rim2.position.set(4, 2, -4); scene.add(rim2);
 
 const cam = new THREE.PerspectiveCamera(20, 1, .1, 100);
-cam.position.set(0, .9, 17.8); cam.lookAt(0, -.5, 0);
-root.rotation.y = -.14;
-root.rotation.x = .04;
+cam.position.set(0, .9, 20.2); cam.lookAt(0, -.85, 0);
+root.rotation.y = -.12; root.rotation.x = .03;
 
-function render() { renderer.render(scene, cam); window.__done = true; }
-render();
+effect.render(scene, cam);
+window.__done = true;
 </script></body></html>
