@@ -1,0 +1,5 @@
+# Icono 3D
+
+`scene.html` es el modelo 3D de la maid (Three.js). El icono de la app se generó renderizando esta escena
+con fondo transparente y exportando el resultado como `ic_launcher_foreground.png` en cada carpeta `mipmap-*`.
+No es necesario para compilar la app; solo sirve para volver a generar o cambiar el icono.

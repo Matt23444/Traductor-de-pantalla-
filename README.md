@@ -43,7 +43,8 @@ Gris = apagado, rojo = escuchando, azul = traduciendo/hablando. Tócalo otra vez
 
 ## Icono
 
-Maid anime original dibujada como icono adaptable (se ve bien en círculo, cuadrado o gota).
+Maid anime original en 3D (modelada con Three.js y renderizada a imagen), como icono adaptable
+que se ve bien en círculo, cuadrado o gota. El modelo está en `tools/icono-3d/` por si quieres cambiarla.
 
 ## Notas
 

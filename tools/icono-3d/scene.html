@@ -1,0 +1,252 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": { "three": "/node_modules/three/build/three.module.js",
+               "three/addons/": "/node_modules/three/examples/jsm/" } }
+</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const W = 864;
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(W, W);
+renderer.setPixelRatio(1);
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const root = new THREE.Group();
+scene.add(root);
+
+// ---------------------------------------------------------------- materiales
+const M = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .5, metalness: 0, envMapIntensity: .55, ...o });
+const skin = M('#FFD2BC', { roughness: .55, sheen: 1, sheenColor: new THREE.Color('#FF7F6A'), sheenRoughness: .45,
+  emissive: new THREE.Color('#FF8A72'), emissiveIntensity: .38 });
+const skinD = M('#F7BFA4', { roughness: .7, emissive: new THREE.Color('#FF8A72'), emissiveIntensity: .22 });
+const hairOpts = { roughness: .3, clearcoat: .8, clearcoatRoughness: .2, sheen: .8, sheenColor: new THREE.Color('#9d8cff') };
+const hairMain = M('#4B3B9E', hairOpts);
+const hairDark = M('#31256F', hairOpts);
+const hairLight = M('#6A56C9', hairOpts);
+const white = M('#FFFFFF', { roughness: .55, sheen: .5, sheenColor: new THREE.Color('#e6dcff') });
+const dress = M('#1F1A45', { roughness: .6, sheen: .35, sheenColor: new THREE.Color('#5a4ca8') });
+const pink = M('#FF5C93', { roughness: .25, clearcoat: 1, clearcoatRoughness: .15 });
+const pinkD = M('#E03478', { roughness: .3, clearcoat: .8 });
+
+// ---------------------------------------------------------------- utilidades
+const sph = (r = 1, ws = 48, hs = 32) => new THREE.SphereGeometry(r, ws, hs);
+function add(geo, mat, pos = [0, 0, 0], scl = [1, 1, 1], rot = [0, 0, 0], parent = root) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...pos); m.scale.set(...scl); m.rotation.set(...rot);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+function limb(a, b, r0, r1, mat) {
+  const A = new THREE.Vector3(...a), Bv = new THREE.Vector3(...b);
+  const len = A.distanceTo(Bv);
+  const g = new THREE.CylinderGeometry(r1, r0, len, 32, 1);
+  const m = new THREE.Mesh(g, mat);
+  m.position.copy(A).add(Bv).multiplyScalar(.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv.clone().sub(A).normalize());
+  m.castShadow = true; m.receiveShadow = true; root.add(m); return m;
+}
+// cabeza: elipsoide (a,b,c)
+const HA = 1, HB = .95, HC = .97;
+function onHead(x, y, off = .012) {
+  const t = 1 - (x / HA) ** 2 - (y / HB) ** 2;
+  const z = HC * Math.sqrt(Math.max(t, 0));
+  const n = new THREE.Vector3(x / (HA * HA), y / (HB * HB), z / (HC * HC)).normalize();
+  return { p: new THREE.Vector3(x, y, z).addScaledVector(n, off), n };
+}
+function decal(tex, x, y, w, h, off = .012, order = 2) {
+  const { p, n } = onHead(x, y, off);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+  m.position.copy(p); m.lookAt(p.clone().add(n)); m.renderOrder = order; root.add(m); return m;
+}
+const tex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const mk = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); return c; };
+const ellp = (g, cx, cy, rx, ry) => { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); };
+
+// ---------------------------------------------------------------- texturas de la cara
+function eyeTex(flip) {
+  return tex(mk(320, 360, (g, w, h) => {
+    if (flip) { g.translate(w, 0); g.scale(-1, 1); }
+    const cx = 180, cy = 206;
+    g.save(); ellp(g, cx, cy, 92, 124); g.clip();
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h);
+    let gr = g.createLinearGradient(0, cy - 124, 0, cy - 30);
+    gr.addColorStop(0, 'rgba(150,128,205,.55)'); gr.addColorStop(1, 'rgba(150,128,205,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    // iris
+    ellp(g, cx, cy + 12, 80, 106);
+    gr = g.createRadialGradient(cx, cy + 66, 4, cx, cy + 66, 150);
+    gr.addColorStop(0, '#B8F4FF'); gr.addColorStop(.45, '#4BA8F0'); gr.addColorStop(1, '#233CA6');
+    g.fillStyle = gr; g.fill();
+    g.save(); ellp(g, cx, cy + 12, 80, 106); g.clip();
+    ellp(g, cx, cy - 66, 76, 46); g.fillStyle = 'rgba(28,24,96,.55)'; g.fill();
+    g.restore();
+    ellp(g, cx, cy + 16, 36, 56); g.fillStyle = '#10103A'; g.fill();
+    ellp(g, cx + 34, cy - 66, 33, 38); g.fillStyle = '#fff'; g.fill();
+    ellp(g, cx - 38, cy + 54, 17, 17); g.fillStyle = 'rgba(255,255,255,.95)'; g.fill();
+    g.beginPath(); const sx = cx - 42, sy = cy - 6, r = 17;
+    g.moveTo(sx, sy - r); g.quadraticCurveTo(sx + 3, sy - 3, sx + r, sy); g.quadraticCurveTo(sx + 3, sy + 3, sx, sy + r);
+    g.quadraticCurveTo(sx - 3, sy + 3, sx - r, sy); g.quadraticCurveTo(sx - 3, sy - 3, sx, sy - r);
+    g.fillStyle = 'rgba(255,255,255,.95)'; g.fill();
+    g.strokeStyle = 'rgba(200,244,255,.75)'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - 52, cy + 88); g.quadraticCurveTo(cx, cy + 114, cx + 52, cy + 88); g.stroke();
+    g.restore();
+    // pestañas
+    g.strokeStyle = '#17123D'; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.lineWidth = 26; g.beginPath(); g.moveTo(86, 124); g.bezierCurveTo(112, 4, 248, 4, 274, 124); g.stroke();
+    g.lineWidth = 17; g.beginPath(); g.moveTo(90, 122); g.quadraticCurveTo(62, 112, 40, 66); g.stroke();
+    g.lineWidth = 11; g.beginPath(); g.moveTo(112, 62); g.lineTo(88, 34); g.stroke();
+    g.strokeStyle = 'rgba(120,80,80,.6)'; g.lineWidth = 6;
+    g.beginPath(); g.moveTo(98, 330); g.quadraticCurveTo(180, 352, 262, 330); g.stroke();
+  }));
+}
+const eyeL = eyeTex(false), eyeR = eyeTex(true);
+const blushTex = tex(mk(128, 128, (g) => {
+  const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(255,100,145,.9)'); gr.addColorStop(1, 'rgba(255,100,145,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+}));
+const mouthTex = tex(mk(256, 170, (g) => {
+  g.beginPath(); g.moveTo(34, 38); g.quadraticCurveTo(128, 74, 222, 38); g.quadraticCurveTo(206, 156, 128, 156); g.quadraticCurveTo(50, 156, 34, 38); g.closePath();
+  g.fillStyle = '#A8324F'; g.fill();
+  g.save(); g.clip();
+  g.fillStyle = '#FFFFFF'; g.beginPath(); g.moveTo(30, 30); g.quadraticCurveTo(128, 70, 226, 30); g.lineTo(220, 74); g.quadraticCurveTo(128, 104, 36, 74); g.fill();
+  ellp(g, 128, 142, 58, 32); g.fillStyle = '#FF8CA3'; g.fill();
+  g.restore();
+  g.strokeStyle = '#7E2640'; g.lineWidth = 9; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(30, 36); g.quadraticCurveTo(128, 78, 226, 36); g.stroke();
+}));
+
+// ---------------------------------------------------------------- cabeza y cara
+add(sph(1, 96, 64), skin, [0, 0, 0], [HA, HB, HC]);
+decal(eyeL, -.385, -.1, .74, .83, .014);
+decal(eyeR, .385, -.1, .74, .83, .014);
+decal(blushTex, -.64, -.42, .52, .34, .01, 1);
+decal(blushTex, .64, -.42, .52, .34, .01, 1);
+decal(mouthTex, 0, -.56, .42, .28, .012);
+add(sph(.035, 16, 12), skinD, [0, -.285, .9], [1, .8, .7]);   // naricita
+
+// ---------------------------------------------------------------- pelo
+add(sph(1, 64, 48), hairDark, [0, -.55, -.62], [1.2, 1.45, .62]);
+const cap = new THREE.Mesh(new THREE.SphereGeometry(1.05, 96, 64, 0, Math.PI * 2, 0, 1.3), hairMain);
+cap.scale.set(1, .97, .99); cap.rotation.x = -.42; cap.castShadow = true; cap.receiveShadow = true; root.add(cap);
+add(sph(1, 32, 24), hairMain, [-1.02, -.5, .1], [.2, .9, .27], [0, 0, .07]);
+add(sph(1, 32, 24), hairMain, [1.02, -.5, .1], [.2, .9, .27], [0, 0, -.07]);
+add(sph(1, 24, 16), hairLight, [-1.06, -1.28, .12], [.14, .3, .2], [0, 0, .1]);
+add(sph(1, 24, 16), hairLight, [1.06, -1.28, .12], [.14, .3, .2], [0, 0, -.1]);
+// flequillo
+for (let i = -3; i <= 3; i++) {
+  const x = i * .27, y = .74 - Math.abs(x) * .16 - (i % 2 ? 0 : .04);
+  const { p, n } = onHead(x, y, .07);
+  const s = new THREE.Mesh(sph(1, 32, 24), i % 2 ? hairMain : hairDark);
+  s.position.copy(p); s.lookAt(p.clone().add(n)); s.rotateZ(x * .42);
+  s.scale.set(.2, .38, .13); s.castShadow = true; s.receiveShadow = true; root.add(s);
+}
+for (const sx of [-1, 1]) {   // mechones al centro en V
+  const { p, n } = onHead(sx * .085, .58, .09);
+  const s = new THREE.Mesh(sph(1, 32, 24), hairLight);
+  s.position.copy(p); s.lookAt(p.clone().add(n)); s.rotateZ(sx * .28); s.scale.set(.13, .33, .1);
+  s.castShadow = true; root.add(s);
+}
+// ahoge
+{
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, .93, .02), new THREE.Vector3(.05, 1.18, .02), new THREE.Vector3(-.12, 1.38, .02),
+    new THREE.Vector3(-.28, 1.34, .02), new THREE.Vector3(-.26, 1.2, .02)]);
+  const t = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, .055, 14, false), hairLight);
+  t.castShadow = true; root.add(t);
+  const tip = add(sph(.055, 16, 12), hairLight, [-.26, 1.2, .02]);
+}
+
+// ---------------------------------------------------------------- diadema de maid
+const band = new THREE.Group();
+band.position.set(0, .0, 0); band.rotation.x = .5; band.scale.set(1.1, 1.06, 1.09); root.add(band);
+add(new THREE.TorusGeometry(1, .095, 24, 110, Math.PI), white, [0, 0, 0], [1, 1, 1], [0, 0, 0], band);
+add(new THREE.TorusGeometry(1.0, .035, 16, 100, Math.PI * .92), pink, [0, 0, .09], [1, 1, 1], [0, 0, Math.PI * .04], band);
+for (let k = 0; k < 17; k++) {
+  const a = Math.PI * (k + .5) / 17;
+  add(sph(.115, 24, 16), white, [Math.cos(a) * 1.06, Math.sin(a) * 1.06, .0], [1, 1, 1.25], [0, 0, 0], band);
+  add(sph(.07, 16, 12), white, [Math.cos(a) * 1.0, Math.sin(a) * 1.0, .13], [1, 1, 1], [0, 0, 0], band);
+}
+// lazo de la diadema (izquierda)
+{
+  const a = Math.PI * .78, bx = Math.cos(a) * 1.0, by = Math.sin(a) * 1.0;
+  const g = new THREE.Group(); g.position.set(bx * 1.01, by * 1.01, .2); g.rotation.z = .35; band.add(g);
+  add(sph(1, 32, 24), pink, [-.17, 0, 0], [.2, .15, .08], [0, 0, .25], g);
+  add(sph(1, 32, 24), pink, [.17, 0, 0], [.2, .15, .08], [0, 0, -.25], g);
+  add(sph(.07, 24, 16), pinkD, [0, 0, .03], [1, 1, .9], [0, 0, 0], g);
+  add(sph(1, 24, 16), pinkD, [-.06, -.17, -.01], [.05, .17, .04], [0, 0, .25], g);
+  add(sph(1, 24, 16), pinkD, [.06, -.17, -.01], [.05, .17, .04], [0, 0, -.25], g);
+}
+
+// ---------------------------------------------------------------- cuerpo
+add(new THREE.CylinderGeometry(.2, .25, .5, 32), skinD, [0, -.98, 0]);
+add(new THREE.CylinderGeometry(.52, 1.16, 1.5, 64, 1), dress, [0, -1.72, 0]);
+const apron = new THREE.Mesh(new THREE.CylinderGeometry(.535, 1.185, 1.5, 64, 1, true, -.82, 1.64), white);
+apron.material.side = THREE.DoubleSide; apron.position.set(0, -1.72, 0); apron.castShadow = true; apron.receiveShadow = true; root.add(apron);
+// mangas abullonadas
+for (const sx of [-1, 1]) {
+  add(sph(.34, 48, 32), dress, [sx * .66, -1.28, -.02], [1, .85, .95]);
+  limb([sx * .7, -1.34, .02], [sx * .36, -1.74, .96], .2, .15, dress);
+  add(new THREE.TorusGeometry(.17, .07, 16, 32), white, [sx * .34, -1.76, .99], [1, 1, 1], [Math.PI * .42, sx * .5, 0]);
+  add(sph(.15, 32, 24), skin, [sx * .27, -1.78, 1.08]);
+}
+// corazón entre las manos
+{
+  const s = new THREE.Shape(); const k = .5;
+  s.moveTo(0, -k * .95); s.bezierCurveTo(-k * 1.7, k * .2, -k * .9, k * 1.3, 0, k * .45);
+  s.bezierCurveTo(k * .9, k * 1.3, k * 1.7, k * .2, 0, -k * .95);
+  const g = new THREE.ExtrudeGeometry(s, { depth: .12, bevelEnabled: true, bevelThickness: .07, bevelSize: .06, bevelSegments: 8, curveSegments: 32 });
+  g.center();
+  add(g, pink, [0, -1.72, 1.2], [.62, .62, .62], [-.12, 0, 0]);
+}
+// cinta del delantal
+add(new THREE.TorusGeometry(.765, .045, 16, 80), pinkD, [0, -1.48, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
+// cuello de encaje
+add(new THREE.TorusGeometry(.46, .085, 20, 64), white, [0, -1.05, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
+for (let k = 0; k < 15; k++) {
+  const a = (-72 + k * 144 / 14) * Math.PI / 180;
+  add(sph(.11, 20, 14), white, [Math.sin(a) * .55, -1.1, Math.cos(a) * .55], [1, .8, 1]);
+}
+// lazo grande
+{
+  const g = new THREE.Group(); g.position.set(0, -1.2, .56); g.rotation.x = -.18; root.add(g);
+  add(sph(1, 40, 28), pink, [-.2, 0, 0], [.27, .19, .1], [0, 0, .22], g);
+  add(sph(1, 40, 28), pink, [.2, 0, 0], [.27, .19, .1], [0, 0, -.22], g);
+  add(sph(.1, 32, 24), pinkD, [0, 0, .04], [1, 1, .9], [0, 0, 0], g);
+  add(sph(1, 24, 16), pinkD, [-.08, -.25, 0], [.07, .25, .045], [0, 0, .2], g);
+  add(sph(1, 24, 16), pinkD, [.08, -.25, 0], [.07, .25, .045], [0, 0, -.2], g);
+}
+
+// ---------------------------------------------------------------- luces y cámara
+scene.add(new THREE.HemisphereLight('#ffffff', '#ffc4de', .85));
+const key = new THREE.DirectionalLight('#fff4ec', 2.4);
+key.position.set(3.2, 5, 6.5); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; key.shadow.normalBias = .02; key.shadow.radius = 5;
+Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 });
+scene.add(key);
+const fill = new THREE.DirectionalLight('#ffd3ea', .75); fill.position.set(-4, 1, 5); scene.add(fill);
+const rim1 = new THREE.DirectionalLight('#9bd6ff', 1.4); rim1.position.set(-3.5, 3, -5); scene.add(rim1);
+const rim2 = new THREE.DirectionalLight('#ff9fcf', 1.1); rim2.position.set(4, 2, -4); scene.add(rim2);
+
+const cam = new THREE.PerspectiveCamera(20, 1, .1, 100);
+cam.position.set(0, .9, 17.8); cam.lookAt(0, -.5, 0);
+root.rotation.y = -.14;
+root.rotation.x = .04;
+
+function render() { renderer.render(scene, cam); window.__done = true; }
+render();
+</script></body></html>
