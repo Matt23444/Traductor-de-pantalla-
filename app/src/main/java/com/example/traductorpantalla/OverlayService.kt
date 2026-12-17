@@ -1,11 +1,13 @@
 package com.example.traductorpantalla
 
+import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -106,6 +108,7 @@ class OverlayService : Service() {
     private var autoButton: TextView? = null
     private var speedButton: TextView? = null
     private var closeButton: TextView? = null
+    private var voice: VoiceTranslator? = null
     private var resizeHandle: TextView? = null
     private val speeds = longArrayOf(500L, 1000L, 1500L, 3000L)
     private var autoIntervalMs = AUTO_INTERVAL_MS
@@ -150,6 +153,7 @@ class OverlayService : Service() {
             readScreenSize()
             setupCapture()
             showLens()
+            voice = VoiceTranslator(this, windowManager).also { it.show(screenW, screenH) }
             // Descarga el idioma por adelantado para que la primera traducción sea rápida.
             translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
         }
@@ -182,7 +186,14 @@ class OverlayService : Service() {
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            // El tipo "micrófono" solo se declara si el permiso ya fue concedido (Android 14 lo exige).
+            if (Build.VERSION.SDK_INT >= 30 &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            startForeground(NOTIFICATION_ID, notification, type)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -245,6 +256,7 @@ class OverlayService : Service() {
         val oldH = screenH
         readScreenSize()
         if (oldW == screenW && oldH == screenH) return
+        voice?.onScreenChanged(screenW, screenH)
         removePopup()
         latestImage?.close()
         latestImage = null
@@ -703,6 +715,8 @@ class OverlayService : Service() {
     override fun onDestroy() {
         stopping = true
         handler.removeCallbacksAndMessages(null)
+        voice?.destroy()
+        voice = null
         removePopup()
         lensView?.let {
             try {

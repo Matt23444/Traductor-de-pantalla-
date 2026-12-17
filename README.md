@@ -30,6 +30,21 @@ vuelve a leer el texto bajo la lente y actualiza la traducción si cambió. Vuel
 El botón azul de al lado cambia la velocidad: 0,5 / 1 / 1,5 / 3 segundos.
 Gasta más batería mientras está activo, sobre todo en la velocidad más rápida.
 
+## Micrófono: hablas en español, suena en inglés
+
+Aparece un círculo flotante 🎤 (puedes arrastrarlo). Tócalo y habla en español. Cuando haces una pausa
+de un par de segundos, la app traduce lo que dijiste y lo dice en inglés en voz alta; luego vuelve a escuchar.
+Gris = apagado, rojo = escuchando, azul = traduciendo/hablando. Tócalo otra vez para apagarlo.
+
+- Necesita el permiso del micrófono (la app lo pide al iniciar).
+- El reconocimiento de voz de Google necesita internet. La traducción descarga el idioma la primera vez (unos 30 MB).
+- La app espera a que termine de hablar para volver a escuchar, así no se oye a sí misma.
+- Si tu teléfono no tiene voz en inglés instalada, ve a Ajustes → Idioma → Salida de texto a voz y descarga «Inglés».
+
+## Icono
+
+Maid anime original dibujada como icono adaptable (se ve bien en círculo, cuadrado o gota).
+
 ## Notas
 
 - La primera vez descarga el idioma (unos 30 MB); después funciona sin internet.

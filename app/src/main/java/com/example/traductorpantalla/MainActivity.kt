@@ -23,6 +23,12 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             // Sigue aunque el permiso se niegue: la app funciona igual.
+            askMicrophoneThenCapture()
+        }
+
+    private val microphonePermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // Sin micrófono la lente funciona igual; solo no aparece el botón 🎤.
             askScreenCapture()
         }
 
@@ -69,7 +75,8 @@ class MainActivity : ComponentActivity() {
                 "4. Sobre el texto aparecerá una ventana con la traducción al español.\n\n" +
                 "• Botón AUTO (arriba a la izquierda): traduce de forma continua, verde = activado. El botón azul de al lado cambia la velocidad (0,5 / 1 / 1,5 / 3 segundos).\n" +
                 "• Esquina inferior derecha ◢: cambia el tamaño de la lente.\n" +
-                "• Esquina superior derecha ✕: cierra el traductor.\n\n" +
+                "• Esquina superior derecha ✕: cierra el traductor.\n" +
+                "• Círculo flotante 🎤 (puedes moverlo): tócalo y habla en español; tras una pausa dirá tu frase en inglés en voz alta. Rojo = escuchando, azul = traduciendo. Tócalo otra vez para apagarlo.\n\n" +
                 "La primera vez se descarga el idioma (unos 30 MB), así que necesitas internet. Después funciona sin conexión."
             textSize = 16f
             setTextColor(Color.parseColor("#374151"))
@@ -104,6 +111,16 @@ class MainActivity : ComponentActivity() {
             != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            askMicrophoneThenCapture()
+        }
+    }
+
+    private fun askMicrophoneThenCapture() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         } else {
             askScreenCapture()
         }
