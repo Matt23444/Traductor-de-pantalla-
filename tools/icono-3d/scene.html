@@ -232,43 +232,68 @@ for (let k = 0; k < 22; k++) {
   add(sph(.07, 24, 16), pinkD, [0, 0, .03], [1, 1, .9], [0, 0, 0], g);
 }
 
-// ---------------------------------------------------------------- cuerpo
-add(new THREE.CylinderGeometry(.19, .23, .5, 32), skin, [0, -1.0, 0]);
-add(sph(1, 64, 48), dress, [0, -1.85, -.02], [.8, .8, .56]);                                  // torso
-add(new THREE.CylinderGeometry(.74, 1.55, 1.7, 64, 1), dress, [0, -3.0, 0]);                  // falda
-add(new THREE.CylinderGeometry(.79, 1.6, 1.7, 64, 1, true, -.9, 1.8), white, [0, -3.0, .012]);  // delantal
-{ // babero blanco del delantal
-  const g = new THREE.SphereGeometry(1, 48, 32, Math.PI / 2 - .78, 1.56, .5, 1.9);
-  const m = new THREE.Mesh(g, white); m.material.side = THREE.DoubleSide; m.position.set(0, -1.95, -.02); m.scale.set(.82, .92, .58);
-  m.castShadow = true; m.receiveShadow = true; root.add(m);
+// ---------------------------------------------------------------- cuerpo (silueta suave: cuello, hombros, cintura, falda)
+const profTop = [[.0,-3.9],[1.62,-3.75],[1.25,-3.1],[.82,-2.6],[.52,-2.22],[.44,-2.1],[.47,-1.92],[.56,-1.66],[.6,-1.48],[.52,-1.3],[.36,-1.2],[.24,-1.12]];
+const profCurve = new THREE.SplineCurve(profTop.map(([r, y]) => new THREE.Vector2(r, y)));
+const profPts = profCurve.getPoints(260).map(v => new THREE.Vector2(Math.max(v.x, .001), v.y));   // de abajo hacia arriba
+const profR = (y) => { for (let i = 1; i < profPts.length; i++) { const a = profPts[i - 1], b = profPts[i]; if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y); } return .5; };
+const BZ = .74;                                              // aplastado en profundidad (cuerpo chibi)
+const lathePart = (y0, y1, off, phiC, phiL, mat) => {
+  const pts = profPts.filter(p => p.y >= y0 && p.y <= y1).map(p => new THREE.Vector2(p.x + off, p.y));
+  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 96, phiC - phiL / 2, phiL), mat);
+  m.scale.set(1, 1, BZ); m.material.side = THREE.DoubleSide; m.castShadow = true; m.receiveShadow = true; root.add(m); return m;
+};
+add(new THREE.CylinderGeometry(.17, .21, .62, 40), skin, [0, -1.0, 0]);                       // cuello más fino
+lathePart(-3.9, -1.12, 0, 0, Math.PI * 2, dress);                                           // vestido (torso + falda)
+lathePart(-2.2, -1.52, .035, 0, 1.3, white);                                                // babero del delantal (se angosta en la cintura)
+lathePart(-3.9, -2.14, .035, 0, 2.1, white);                                                // falda del delantal
+{ // cinturón con lazo en la cintura
+  const r = profR(-2.16) + .04;
+  add(new THREE.TorusGeometry(r, .05, 16, 80), pink, [0, -2.16, 0], [1, BZ, 1], [Math.PI / 2, 0, 0]);
+  const g = new THREE.Group(); g.position.set(0, -2.16, r * BZ + .06); root.add(g);
+  add(sph(1, 32, 24), pinkD, [-.14, 0, 0], [.17, .1, .06], [0, 0, .25], g);
+  add(sph(1, 32, 24), pinkD, [.14, 0, 0], [.17, .1, .06], [0, 0, -.25], g);
+  add(sph(.06, 20, 14), pink, [0, 0, .03], [1, 1, .9], [0, 0, 0], g);
+}
+function hand(sx, wrist, elbow) {
+  const g = new THREE.Group(); g.position.set(sx * .37, -2.03, .97); root.add(g);
+  add(sph(1, 32, 24), skin, [0, 0, 0], [.105, .125, .085], [0, 0, 0], g);                        // palma
+  for (let i = 0; i < 4; i++) {                                                                // dedos curvados sobre el corazón
+    const y = .085 - i * .06, L = i === 3 ? .075 : .09;
+    add(sph(1, 20, 14), skin, [-sx * .085, y, .06], [L, .032, .035], [0, 0, -sx * .15], g);
+  }
+  add(sph(1, 20, 14), skin, [-sx * .03, .17, .03], [.032, .075, .035], [0, 0, -sx * .5], g);   // pulgar
 }
 for (const sx of [-1, 1]) {
-  add(sph(.34, 48, 32), dress, [sx * .76, -1.42, -.02], [1, .88, .95]);                        // manga abullonada
-  add(new THREE.TorusGeometry(.26, .06, 16, 40), white, [sx * .8, -1.6, .02], [1, 1, 1], [Math.PI / 2 - .2, 0, sx * .12]);
-  const arm = taperTube([[sx * .8, -1.6, .03], [sx * .66, -1.95, .4], [sx * .36, -2.0, .8]], [[0, .15], [1, .12]], 20, 24);
-  const am = new THREE.Mesh(arm, skin); am.castShadow = true; root.add(am);
-  add(sph(.14, 32, 24), skin, [sx * .3, -2.0, .86]);                                          // mano
+  const pts = [[sx * .68, -1.55, .0], [sx * .8, -1.98, .16], [sx * .62, -2.12, .52], [sx * .44, -2.04, .86]];
+  const arm = taperTube(pts, [[0, .155], [.35, .125], [.55, .112], [1, .086]], 24, 40);
+  const am = new THREE.Mesh(arm, skin); am.castShadow = true; am.receiveShadow = true; root.add(am);
+  const cuff = add(new THREE.TorusGeometry(.115, .042, 16, 40), white, [sx * .47, -2.05, .8]);
+  cuff.lookAt(new THREE.Vector3(...pts[2]));
+  add(sph(1, 48, 32), dress, [sx * .7, -1.44, -.01], [.33, .29, .31]);                           // manga abullonada
+  add(new THREE.TorusGeometry(.25, .055, 16, 40), white, [sx * .74, -1.6, .0], [1, 1, 1], [Math.PI / 2 - .25, 0, sx * .2]);
+  hand(sx);
 }
 { // corazón
   const s = new THREE.Shape(); const k = .5;
   s.moveTo(0, -k * .95); s.bezierCurveTo(-k * 1.7, k * .2, -k * .9, k * 1.3, 0, k * .45);
   s.bezierCurveTo(k * .9, k * 1.3, k * 1.7, k * .2, 0, -k * .95);
   const g = new THREE.ExtrudeGeometry(s, { depth: .12, bevelEnabled: true, bevelThickness: .06, bevelSize: .05, bevelSegments: 6, curveSegments: 24 });
-  g.center(); add(g, pink, [0, -1.98, 1.02], [.5, .5, .5], [-.1, 0, 0]);
+  g.center(); add(g, pink, [0, -1.98, 1.0], [.5, .5, .5], [-.1, 0, 0]);
 }
 // cuello de encaje
-add(new THREE.TorusGeometry(.44, .08, 20, 64), white, [0, -1.12, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
+add(new THREE.TorusGeometry(.4, .08, 20, 64), white, [0, -1.2, 0], [1, 1, BZ + .1], [Math.PI / 2, 0, 0]);
 for (let k = 0; k < 17; k++) {
   const a = (-80 + k * 160 / 16) * Math.PI / 180;
-  add(sph(.095, 20, 14), white, [Math.sin(a) * .52, -1.16, Math.cos(a) * .52], [1, .85, 1]);
+  add(sph(.095, 20, 14), white, [Math.sin(a) * .46, -1.24, Math.cos(a) * .46 * (BZ + .1)], [1, .85, 1]);
 }
 { // lazo del pecho
-  const g = new THREE.Group(); g.position.set(0, -1.34, .58); g.rotation.x = -.2; root.add(g);
+  const g = new THREE.Group(); g.position.set(0, -1.46, profR(-1.46) * BZ + .1); g.rotation.x = -.25; root.add(g);
   add(sph(1, 40, 28), pink, [-.2, 0, 0], [.26, .18, .1], [0, 0, .22], g);
   add(sph(1, 40, 28), pink, [.2, 0, 0], [.26, .18, .1], [0, 0, -.22], g);
   add(sph(.1, 32, 24), pinkD, [0, 0, .04], [1, 1, .9], [0, 0, 0], g);
-  add(sph(1, 24, 16), pinkD, [-.08, -.24, 0], [.07, .24, .045], [0, 0, .2], g);
-  add(sph(1, 24, 16), pinkD, [.08, -.24, 0], [.07, .24, .045], [0, 0, -.2], g);
+  add(sph(1, 24, 16), pinkD, [-.08, -.17, 0], [.07, .15, .045], [0, 0, .2], g);
+  add(sph(1, 24, 16), pinkD, [.08, -.17, 0], [.07, .15, .045], [0, 0, -.2], g);
 }
 
 // ---------------------------------------------------------------- luces y cámara
