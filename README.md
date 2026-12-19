@@ -37,6 +37,8 @@ de un par de segundos, la app traduce lo que dijiste y lo dice en inglés en voz
 Gris = apagado, rojo = escuchando, azul = traduciendo/hablando. Tócalo otra vez para apagarlo.
 
 - Necesita el permiso del micrófono (la app lo pide al iniciar).
+- Arriba de la pantalla aparece un cartel que dice qué está pasando ("Habla ahora", "Dijiste: …", "Traduciendo…", la frase en inglés) y, si algo falla, el motivo exacto.
+- Si no se oye nada: sube el volumen multimedia, revisa que el teléfono tenga una voz en inglés instalada (Ajustes > Sistema > Idioma > Salida de texto a voz) y que la primera traducción se haga con internet.
 - El reconocimiento de voz de Google necesita internet. La traducción descarga el idioma la primera vez (unos 30 MB).
 - La app espera a que termine de hablar para volver a escuchar, así no se oye a sí misma.
 - Si tu teléfono no tiene voz en inglés instalada, ve a Ajustes → Idioma → Salida de texto a voz y descarga «Inglés».
