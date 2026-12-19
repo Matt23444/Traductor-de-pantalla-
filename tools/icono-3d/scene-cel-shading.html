@@ -78,13 +78,18 @@ const mk = (w, h, fn) => { const c = document.createElement('canvas'); c.width =
 const ellp = (g, cx, cy, rx, ry) => { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); };
 
 // ---------------------------------------------------------------- cabeza (mandíbula más fina)
-const HA = 1.09, HB = .96, HC = .98;
+const HA = 1.12, HB = .94, HC = .98;
 const headGeo = new THREE.SphereGeometry(1, 128, 96);
 {
   const p = headGeo.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    if (y < 0) { const t = Math.min(1, -y); const k = 1 - .16 * Math.pow(t, 1.4); p.setX(i, x * k); p.setZ(i, z * (1 - .1 * Math.pow(t, 1.4))); p.setY(i, y * (1 + .03 * t)); }
+    if (y < 0) {
+      const t = Math.min(1, -y);
+      const cheek = (y > -.62) ? 1 + .08 * Math.sin(Math.PI * (-y) / .62) : 1;       // mejillas llenas
+      const k = (1 - .42 * Math.pow(t, 1.2)) * cheek;                                 // mandíbula que se afina
+      p.setX(i, x * k); p.setZ(i, z * (1 - .22 * Math.pow(t, 1.3))); p.setY(i, y * (1 + .14 * t));   // mentón más largo y fino
+    }
   }
   headGeo.computeVertexNormals();
 }
