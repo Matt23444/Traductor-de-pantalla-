@@ -39,7 +39,8 @@ import kotlin.math.abs
  */
 class VoiceTranslator(
     private val context: Context,
-    private val windowManager: WindowManager
+    private val windowManager: WindowManager,
+    private val onClose: () -> Unit = {}
 ) {
 
     private enum class State { IDLE, LISTENING, WORKING }
@@ -126,7 +127,12 @@ class VoiceTranslator(
         var startX = 0
         var startY = 0
         var moved = false
+        var longPressed = false
         val slop = dp(8)
+        val longPress = Runnable {
+            longPressed = true
+            onClose()
+        }
         tv.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -135,11 +141,16 @@ class VoiceTranslator(
                     startX = p.x
                     startY = p.y
                     moved = false
+                    longPressed = false
+                    handler.postDelayed(longPress, 900)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (abs(dx) > slop || abs(dy) > slop) moved = true
+                    if (abs(dx) > slop || abs(dy) > slop) {
+                        moved = true
+                        handler.removeCallbacks(longPress)
+                    }
                     if (moved) {
                         p.x = (startX + dx.toInt()).coerceIn(0, (this.screenW - p.width).coerceAtLeast(0))
                         p.y = (startY + dy.toInt()).coerceIn(0, (this.screenH - p.height).coerceAtLeast(0))
@@ -150,13 +161,18 @@ class VoiceTranslator(
                         }
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) toggle()
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPress)
+                    if (!moved && !longPressed) toggle()
+                }
+                MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(longPress)
             }
             true
         }
 
         try {
             windowManager.addView(tv, p)
+            status("Toca el 🎤 para hablar. Mantenlo presionado para cerrarlo.")
         } catch (e: Exception) {
             bubble = null
         }

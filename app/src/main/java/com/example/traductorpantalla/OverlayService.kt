@@ -56,6 +56,7 @@ class OverlayService : Service() {
 
     companion object {
         const val ACTION_START = "com.example.traductorpantalla.START"
+        const val ACTION_START_MIC = "com.example.traductorpantalla.START_MIC"
         const val ACTION_STOP = "com.example.traductorpantalla.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
@@ -136,39 +137,58 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_START && projection == null) {
-            startAsForeground()
-            val code = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-            val data = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
-            if (data == null) {
+        when (intent?.action) {
+            ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection = manager.getMediaProjection(code, data)
-            readScreenSize()
-            setupCapture()
-            showLens()
-            voice = VoiceTranslator(this, windowManager).also { it.show(screenW, screenH) }
-            // Descarga el idioma por adelantado para que la primera traducción sea rápida.
-            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+
+            // Modo 1: traductor de pantalla (inglés → español)
+            ACTION_START -> if (projection == null) {
+                updateForeground(screen = true, mic = voice != null)
+                val code = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val data = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
+                if (data == null) {
+                    if (voice == null) stopSelf() else updateForeground(screen = false, mic = true)
+                    return START_NOT_STICKY
+                }
+                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                projection = manager.getMediaProjection(code, data)
+                readScreenSize()
+                setupCapture()
+                showLens()
+                voice?.onScreenChanged(screenW, screenH)
+                // Descarga el idioma por adelantado para que la primera traducción sea rápida.
+                translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+            }
+
+            // Modo 2: traductor con micrófono (español → inglés)
+            ACTION_START_MIC -> if (voice == null) {
+                updateForeground(screen = projection != null, mic = true)
+                readScreenSize()
+                voice = VoiceTranslator(this, windowManager) { handler.post { stopMicMode() } }
+                    .also { it.show(screenW, screenH) }
+            }
         }
         return START_NOT_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (virtualDisplay == null) return
-        handler.postDelayed({ rebuildCapture() }, 300)
+        if (virtualDisplay != null) {
+            handler.postDelayed({ rebuildCapture() }, 300)
+        } else if (voice != null) {
+            handler.postDelayed({
+                readScreenSize()
+                voice?.onScreenChanged(screenW, screenH)
+            }, 300)
+        }
     }
 
     // ---------------------------------------------------------------- Notificación
 
-    private fun startAsForeground() {
+    /** Crea o actualiza la notificación y el tipo del servicio según los modos que estén activos. */
+    private fun updateForeground(screen: Boolean, mic: Boolean) {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Traductor de pantalla", NotificationManager.IMPORTANCE_LOW)
@@ -178,25 +198,70 @@ class OverlayService : Service() {
             Intent(this, OverlayService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val text = when {
+            screen && mic -> "Pantalla y micrófono activos"
+            screen -> "Mueve la lente sobre el texto en inglés"
+            else -> "Toca el 🎤 y habla en español"
+        }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Traductor de pantalla activo")
-            .setContentText("Mueve la lente sobre el texto en inglés")
+            .setContentTitle("Traductor activo")
+            .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_search)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Detener", stopIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Detener todo", stopIntent)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 29) {
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            var type = 0
+            if (screen) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             // El tipo "micrófono" solo se declara si el permiso ya fue concedido (Android 14 lo exige).
-            if (Build.VERSION.SDK_INT >= 30 &&
+            if (mic && Build.VERSION.SDK_INT >= 30 &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             ) {
                 type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
-            startForeground(NOTIFICATION_ID, notification, type)
+            if (type != 0) startForeground(NOTIFICATION_ID, notification, type)
+            else startForeground(NOTIFICATION_ID, notification)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+    }
+
+    /** Cierra solo el modo de pantalla; si el micrófono sigue activo, el servicio continúa. */
+    private fun stopScreenMode() {
+        val proj = projection ?: return
+        projection = null
+        autoMode = false
+        handler.removeCallbacks(translateRunnable)
+        handler.removeCallbacks(autoRunnable)
+        removePopup()
+        lensView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (e: Exception) {
+                // ya no estaba en pantalla
+            }
+        }
+        lensView = null
+        latestImage?.close()
+        latestImage = null
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.close()
+        imageReader = null
+        try {
+            proj.stop()
+        } catch (e: Exception) {
+            // ya estaba detenida
+        }
+        if (voice == null) stopSelf() else updateForeground(screen = false, mic = true)
+    }
+
+    /** Cierra solo el modo de micrófono; si la lente sigue activa, el servicio continúa. */
+    private fun stopMicMode() {
+        val v = voice ?: return
+        voice = null
+        v.destroy()
+        if (projection == null) stopSelf() else updateForeground(screen = true, mic = false)
     }
 
     // ---------------------------------------------------------------- Captura de pantalla
@@ -236,7 +301,7 @@ class OverlayService : Service() {
         // Obligatorio desde Android 14: registrar el callback antes de crear la pantalla virtual.
         proj.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                handler.post { if (!stopping) stopSelf() }
+                handler.post { if (!stopping) stopScreenMode() }
             }
         }, handler)
         val reader = createReader()
@@ -332,7 +397,7 @@ class OverlayService : Service() {
                 setColor(Color.parseColor("#CCDC2626"))
                 cornerRadius = dp(14).toFloat()
             }
-            setOnClickListener { stopSelf() }
+            setOnClickListener { stopScreenMode() }
         }
         root.addView(close, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
         closeButton = close

@@ -18,10 +18,19 @@ y aparece encima una ventana con la traducción al español.
 
 ## Uso
 
-1. Abre la app y pulsa «Iniciar traductor».
-2. Activa «Mostrar sobre otras apps» cuando lo pida y vuelve a pulsar el botón.
+Al abrir la app aparece un **menú con dos opciones independientes** (puedes usar una, la otra o las dos a la vez):
+
+- **📺 Traducir pantalla** (inglés → español): la lente flotante.
+- **🎤 Traducir con micrófono** (español → inglés en voz alta): el círculo flotante.
+- **Detener todo** apaga ambas.
+
+Traducir pantalla:
+
+1. Pulsa «Abrir traductor de pantalla».
+2. Activa «Mostrar sobre otras apps» cuando lo pida y vuelve a elegir la opción.
 3. Permite la captura de pantalla y elige **«Toda la pantalla»**.
 4. Arrastra el recuadro azul sobre el texto en inglés y déjalo quieto medio segundo.
+5. El botón ✕ de la lente cierra solo este modo.
 
 ## Traducción automática
 
@@ -32,11 +41,11 @@ Gasta más batería mientras está activo, sobre todo en la velocidad más rápi
 
 ## Micrófono: hablas en español, suena en inglés
 
-Aparece un círculo flotante 🎤 (puedes arrastrarlo). Tócalo y habla en español. Cuando haces una pausa
+Elige «Abrir traductor de micrófono» en el menú. Aparece un círculo flotante 🎤 (puedes arrastrarlo). Tócalo y habla en español. Cuando haces una pausa
 de un par de segundos, la app traduce lo que dijiste y lo dice en inglés en voz alta; luego vuelve a escuchar.
-Gris = apagado, rojo = escuchando, azul = traduciendo/hablando. Tócalo otra vez para apagarlo.
+Gris = apagado, rojo = escuchando, azul = traduciendo/hablando. Tócalo otra vez para apagarlo, o **mantenlo presionado** para cerrar este modo.
 
-- Necesita el permiso del micrófono (la app lo pide al iniciar).
+- Necesita el permiso del micrófono (la app lo pide al elegir esta opción). Para traducir pantalla ya no hace falta.
 - Arriba de la pantalla aparece un cartel que dice qué está pasando ("Habla ahora", "Dijiste: …", "Traduciendo…", la frase en inglés) y, si algo falla, el motivo exacto.
 - Si no se oye nada: sube el volumen multimedia, revisa que el teléfono tenga una voz en inglés instalada (Ajustes > Sistema > Idioma > Salida de texto a voz) y que la primera traducción se haga con internet.
 - El reconocimiento de voz de Google necesita internet. La traducción descarga el idioma la primera vez (unos 30 MB).
@@ -52,4 +61,4 @@ que se ve bien en círculo, cuadrado o gota. El modelo está en `tools/icono-3d/
 
 - La primera vez descarga el idioma (unos 30 MB); después funciona sin internet.
 - El OCR funciona mejor con texto nítido y de tamaño normal. Ajusta el tamaño de la lente con ◢.
-- Para cerrar: botón ✕ de la lente o «Detener» en la notificación.
+- Para cerrar: ✕ de la lente (pantalla), pulsación larga en el 🎤 (micrófono), «Detener todo» en el menú o en la notificación.
