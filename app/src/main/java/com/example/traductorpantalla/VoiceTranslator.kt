@@ -46,12 +46,9 @@ class VoiceTranslator(
     private enum class State { IDLE, LISTENING, WORKING }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val translator: Translator = Translation.getClient(
-        TranslatorOptions.Builder()
-            .setSourceLanguage(TranslateLanguage.SPANISH)
-            .setTargetLanguage(TranslateLanguage.ENGLISH)
-            .build()
-    )
+    private val mine = Prefs.mine(context)        // lo que hablas
+    private val foreign = Prefs.foreign(context)  // lo que se dice en voz alta
+    private val translator: Translator = TranslatorHub.get(mine.code, foreign.code)
 
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -67,7 +64,7 @@ class VoiceTranslator(
     private var retries = 0
 
     /** Idiomas de reconocimiento a probar, en orden, si el teléfono no tiene el primero. */
-    private val langs = listOf("es-AR", "es-ES", "es")
+    private val langs = mine.tags
     private var langIdx = 0
     private var ttsInstallAsked = false
 
@@ -391,7 +388,8 @@ class VoiceTranslator(
                 translator.translate(spanish)
                     .addOnSuccessListener { english ->
                         if (!active) return@addOnSuccessListener
-                        status("🇬🇧 $english", true)
+                        status("🔁 $english", true)
+                        History.add(context, spanish, english, mine.code, foreign.code)
                         speak(english)
                     }
                     .addOnFailureListener {
@@ -424,7 +422,7 @@ class VoiceTranslator(
                     .build()
             )
             ttsReady = false
-            for (loc in listOf(Locale.US, Locale.UK, Locale.ENGLISH)) {
+            for (loc in foreign.locales) {
                 if (engine.setLanguage(loc) >= TextToSpeech.LANG_AVAILABLE) {
                     ttsReady = true
                     break
@@ -457,7 +455,7 @@ class VoiceTranslator(
     private fun speak(english: String) {
         val engine = tts
         if (engine == null || !ttsReady) {
-            status("No hay voz en inglés instalada. Te abro la instalación de voces.")
+            status("No hay voz de ${foreign.name} instalada. Te abro la instalación de voces.")
             if (!ttsInstallAsked) {
                 ttsInstallAsked = true
                 try {
@@ -501,7 +499,6 @@ class VoiceTranslator(
         resetRecognizer()
         tts?.shutdown()
         tts = null
-        translator.close()
         bubble?.let {
             try {
                 windowManager.removeView(it)

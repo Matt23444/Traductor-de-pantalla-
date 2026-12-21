@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,15 +23,20 @@ import androidx.core.content.ContextCompat
 
 /**
  * Menú principal: el usuario elige qué traductor quiere, de forma independiente.
- *  - Pantalla: lee el texto en inglés de la pantalla y lo muestra en español.
- *  - Micrófono: escucha en español y dice la frase en inglés en voz alta.
+ *  - Flotantes: pantalla, micrófono y subtítulos en vivo.
+ *  - Pantallas: conversación, texto escrito, foto/galería e historial.
  */
 class MainActivity : ComponentActivity() {
 
-    private enum class Mode { SCREEN, MIC }
+    private enum class Mode { SCREEN, MIC, SUBS }
 
     /** Qué opción pidió el usuario; se recuerda mientras se piden los permisos. */
     private var pending: Mode? = null
+
+    private var mine: Lang = Langs.all[0]
+    private var foreign: Lang = Langs.all[1]
+    private lateinit var spMine: Spinner
+    private lateinit var spForeign: Spinner
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -70,6 +76,8 @@ class MainActivity : ComponentActivity() {
     // ---------------------------------------------------------------- Interfaz
 
     private fun buildUi(): View {
+        mine = Prefs.mine(this)
+        foreign = Prefs.foreign(this)
         val pad = dp(20)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -85,34 +93,56 @@ class MainActivity : ComponentActivity() {
             text = "Elige qué quieres usar. Cada opción funciona por separado."
             textSize = 15f
             setTextColor(Color.parseColor("#6B7280"))
-            setPadding(0, dp(4), 0, dp(20))
+            setPadding(0, dp(4), 0, dp(14))
         })
 
-        column.addView(
-            optionCard(
-                emoji = "📺",
-                title = "Traducir pantalla",
-                subtitle = "Inglés → español",
-                description = "Mueve una lente sobre cualquier texto en inglés y aparece la traducción " +
-                    "encima. Tiene modo AUTO (traduce de forma continua) y selector de velocidad.",
-                buttonText = "Abrir traductor de pantalla",
-                color = "#2563EB"
-            ) { begin(Mode.SCREEN) }
-        )
-        column.addView(
-            optionCard(
-                emoji = "🎤",
-                title = "Traducir con micrófono",
-                subtitle = "Español → inglés en voz alta",
-                description = "Habla en español y, tras una pausa, la app dice tu frase en inglés. " +
-                    "Aparece un círculo 🎤 flotante: tócalo para hablar y mantenlo presionado para cerrarlo.",
-                buttonText = "Abrir traductor de micrófono",
-                color = "#DB2777"
-            ) { begin(Mode.MIC) }
-        )
+        // Idiomas
+        spMine = Ui.langSpinner(this, mine) { n ->
+            val old = mine
+            mine = n
+            if (foreign.code == n.code) {
+                foreign = old
+                Ui.setSpinner(spForeign, foreign)
+            }
+            Prefs.set(this, mine, foreign)
+        }
+        spForeign = Ui.langSpinner(this, foreign) { n ->
+            val old = foreign
+            foreign = n
+            if (mine.code == n.code) {
+                mine = old
+                Ui.setSpinner(spMine, mine)
+            }
+            Prefs.set(this, mine, foreign)
+        }
+        val langCard = Ui.card(this)
+        langCard.addView(label("🌐 Mi idioma"))
+        langCard.addView(spMine)
+        langCard.addView(label("Idioma que quiero traducir"))
+        langCard.addView(spForeign)
+        column.addView(langCard)
+
+        column.addView(section("Flotantes (se quedan sobre otras apps)"))
+        column.addView(menuCard("📺", "Traducir pantalla", "Una lente sobre el texto de juegos, videos o páginas. Modo AUTO y velocidad.", "#2563EB") { begin(Mode.SCREEN) })
+        column.addView(menuCard("🎤", "Traducir con micrófono", "Hablas en tu idioma y la app lo dice en voz alta en el otro.", "#DB2777") { begin(Mode.MIC) })
+        column.addView(menuCard("🎧", "Subtítulos en vivo", "Escucha lo que suena (video, serie, llamada) y muestra la traducción abajo.", "#0D9488") { begin(Mode.SUBS) })
+
+        column.addView(section("Herramientas"))
+        column.addView(menuCard("💬", "Conversación", "Dos personas hablan en idiomas distintos; la app traduce en ambos sentidos.", "#7C3AED") {
+            startActivity(Intent(this, ConversationActivity::class.java))
+        })
+        column.addView(menuCard("✍️", "Texto escrito", "Escribe o pega un texto, tradúcelo, escúchalo, cópialo o compártelo.", "#EA580C") {
+            startActivity(Intent(this, TextActivity::class.java))
+        })
+        column.addView(menuCard("🖼️", "Foto o galería", "Elige una imagen o captura con texto y la app lo lee y lo traduce.", "#0284C7") {
+            startActivity(Intent(this, PhotoActivity::class.java))
+        })
+        column.addView(menuCard("🕘", "Historial y favoritos", "Todas tus traducciones guardadas, con ⭐ para tus favoritas.", "#D97706") {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        })
 
         column.addView(Button(this).apply {
-            text = "Detener todo"
+            text = "Detener todo (lente, micrófono y subtítulos)"
             isAllCaps = false
             setOnClickListener {
                 stopService(Intent(this@MainActivity, OverlayService::class.java))
@@ -123,8 +153,9 @@ class MainActivity : ComponentActivity() {
         ).apply { topMargin = dp(4) })
 
         column.addView(TextView(this).apply {
-            text = "La primera vez se descarga el idioma (unos 30 MB), así que necesitas internet. " +
-                "El reconocimiento de voz también necesita conexión. Puedes usar las dos opciones a la vez."
+            text = "La primera vez que usas un idioma se descarga (unos 30 MB), así que necesitas internet. " +
+                "El reconocimiento de voz también necesita conexión. Puedes usar las opciones flotantes a la vez " +
+                "(salvo micrófono y subtítulos, que comparten el micrófono)."
             textSize = 13f
             setTextColor(Color.parseColor("#6B7280"))
             setPadding(0, dp(16), 0, 0)
@@ -135,6 +166,50 @@ class MainActivity : ComponentActivity() {
             isFillViewport = true
             addView(column)
         }
+    }
+
+    private fun label(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(Color.parseColor("#6B7280"))
+        setPadding(0, dp(6), 0, 0)
+    }
+
+    private fun section(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(Color.parseColor("#374151"))
+        setPadding(dp(4), dp(18), 0, dp(2))
+    }
+
+    /** Tarjeta completa clicable. */
+    private fun menuCard(emoji: String, title: String, description: String, color: String, onClick: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), Color.parseColor(color))
+            }
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+        card.addView(TextView(this).apply {
+            text = "$emoji  $title  ›"
+            textSize = 18f
+            setTextColor(Color.parseColor(color))
+        })
+        card.addView(TextView(this).apply {
+            text = description
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#374151"))
+            setPadding(0, dp(4), 0, 0)
+        })
+        card.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) }
+        return card
     }
 
     private fun optionCard(
@@ -191,6 +266,10 @@ class MainActivity : ComponentActivity() {
     // ---------------------------------------------------------------- Permisos y arranque
 
     private fun begin(mode: Mode) {
+        if (mode == Mode.SCREEN && !foreign.latin) {
+            toast("El texto de la pantalla solo se puede leer en idiomas con alfabeto latino (inglés, francés, alemán…). Cambia «Idioma que quiero traducir».")
+            return
+        }
         pending = mode
         if (!Settings.canDrawOverlays(this)) {
             toast("Activa «Mostrar sobre otras apps» para esta app y vuelve a elegir la opción.")
@@ -212,7 +291,7 @@ class MainActivity : ComponentActivity() {
     private fun continueAfterNotifications() {
         when (pending) {
             Mode.SCREEN -> askScreenCapture()
-            Mode.MIC -> {
+            Mode.MIC, Mode.SUBS -> {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED
                 ) {
@@ -231,7 +310,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startMic() {
-        val intent = Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START_MIC)
+        val action = if (pending == Mode.SUBS) OverlayService.ACTION_START_SUBS else OverlayService.ACTION_START_MIC
+        val intent = Intent(this, OverlayService::class.java).setAction(action)
         ContextCompat.startForegroundService(this, intent)
         moveTaskToBack(true)
     }

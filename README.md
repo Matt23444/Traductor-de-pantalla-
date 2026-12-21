@@ -1,4 +1,4 @@
-# Traductor de Pantalla (inglés → español)
+# Traductor (pantalla, micrófono, subtítulos, conversación, texto y fotos)
 
 App Android con una **lente flotante**: la arrastras sobre texto en inglés, la dejas quieta un instante
 y aparece encima una ventana con la traducción al español.
@@ -18,18 +18,30 @@ y aparece encima una ventana con la traducción al español.
 
 ## Uso
 
-Al abrir la app aparece un **menú con dos opciones independientes** (puedes usar una, la otra o las dos a la vez):
+Al abrir la app aparece un **menú**. Arriba eliges **tu idioma** y **el idioma que quieres traducir**
+(español, inglés, francés, portugués, italiano, alemán, japonés, coreano, chino y ruso). Después eliges qué usar;
+cada opción funciona por separado:
 
-- **📺 Traducir pantalla** (inglés → español): la lente flotante.
-- **🎤 Traducir con micrófono** (español → inglés en voz alta): el círculo flotante.
-- **Detener todo** apaga ambas.
+**Flotantes** (se quedan sobre otras apps)
+- **📺 Traducir pantalla**: la lente flotante. Solo lee texto con alfabeto latino (inglés, francés, alemán…).
+- **🎤 Traducir con micrófono**: hablas en tu idioma y la app lo dice en voz alta en el otro.
+- **🎧 Subtítulos en vivo**: escucha lo que suena (video, serie, llamada) y muestra la traducción abajo.
+  Funciona mejor con el sonido por los parlantes (no con auriculares). ⏸ pausa y ✕ cierra.
 
-Traducir pantalla:
+**Herramientas**
+- **💬 Conversación**: dos personas, cada una toca su botón y habla; la app traduce para la otra y lo dice en voz alta.
+- **✍️ Texto escrito**: escribe o pega un texto y tradúcelo.
+- **🖼️ Foto o galería**: elige una imagen o captura y se lee y traduce el texto.
+- **🕘 Historial y favoritos**: todo lo traducido queda guardado; marca ⭐ las que quieras conservar.
+- En los resultados hay botones para **escuchar, copiar y compartir**.
+- **Detener todo** apaga lente, micrófono y subtítulos.
 
-1. Pulsa «Abrir traductor de pantalla».
+Traducir pantalla, paso a paso:
+
+1. Pulsa «Traducir pantalla».
 2. Activa «Mostrar sobre otras apps» cuando lo pida y vuelve a elegir la opción.
 3. Permite la captura de pantalla y elige **«Toda la pantalla»**.
-4. Arrastra el recuadro azul sobre el texto en inglés y déjalo quieto medio segundo.
+4. Arrastra el recuadro azul sobre el texto y déjalo quieto medio segundo.
 5. El botón ✕ de la lente cierra solo este modo.
 
 ## Traducción automática

@@ -56,6 +56,7 @@ class OverlayService : Service() {
 
     companion object {
         const val ACTION_START = "com.example.traductorpantalla.START"
+        const val ACTION_START_SUBS = "com.example.traductorpantalla.START_SUBS"
         const val ACTION_START_MIC = "com.example.traductorpantalla.START_MIC"
         const val ACTION_STOP = "com.example.traductorpantalla.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
@@ -110,6 +111,7 @@ class OverlayService : Service() {
     private var speedButton: TextView? = null
     private var closeButton: TextView? = null
     private var voice: VoiceTranslator? = null
+    private var subs: SubtitleTranslator? = null
     private var resizeHandle: TextView? = null
     private val speeds = longArrayOf(500L, 1000L, 1500L, 3000L)
     private var autoIntervalMs = AUTO_INTERVAL_MS
@@ -128,16 +130,12 @@ class OverlayService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        translator = Translation.getClient(
-            TranslatorOptions.Builder()
-                .setSourceLanguage(TranslateLanguage.ENGLISH)
-                .setTargetLanguage(TranslateLanguage.SPANISH)
-                .build()
-        )
+        translator = TranslatorHub.get(Prefs.foreign(this).code, Prefs.mine(this).code)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) return START_NOT_STICKY
+        when (intent.action) {
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
@@ -145,11 +143,12 @@ class OverlayService : Service() {
 
             // Modo 1: traductor de pantalla (inglés → español)
             ACTION_START -> if (projection == null) {
-                updateForeground(screen = true, mic = voice != null)
+                translator = TranslatorHub.get(Prefs.foreign(this).code, Prefs.mine(this).code)
+                updateForeground(screen = true, mic = voice != null || subs != null)
                 val code = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 val data = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
                 if (data == null) {
-                    if (voice == null) stopSelf() else updateForeground(screen = false, mic = true)
+                    refreshOrStop()
                     return START_NOT_STICKY
                 }
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -158,16 +157,33 @@ class OverlayService : Service() {
                 setupCapture()
                 showLens()
                 voice?.onScreenChanged(screenW, screenH)
+                subs?.onScreenChanged(screenW, screenH)
                 // Descarga el idioma por adelantado para que la primera traducción sea rápida.
-                translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                TranslatorHub.prepare(Prefs.foreign(this).code, Prefs.mine(this).code)
             }
 
             // Modo 2: traductor con micrófono (español → inglés)
             ACTION_START_MIC -> if (voice == null) {
+                subs?.let {
+                    subs = null
+                    it.destroy()
+                }
                 updateForeground(screen = projection != null, mic = true)
                 readScreenSize()
                 voice = VoiceTranslator(this, windowManager) { handler.post { stopMicMode() } }
                     .also { it.show(screenW, screenH) }
+            }
+
+            // Modo 3: subtítulos en vivo (lo que suena en otro idioma, traducido en pantalla)
+            ACTION_START_SUBS -> if (subs == null) {
+                voice?.let {
+                    voice = null
+                    it.destroy()
+                }
+                updateForeground(screen = projection != null, mic = true)
+                readScreenSize()
+                subs = SubtitleTranslator(this, windowManager, screenW, screenH) { handler.post { stopSubsMode() } }
+                    .also { it.show() }
             }
         }
         return START_NOT_STICKY
@@ -177,10 +193,11 @@ class OverlayService : Service() {
         super.onConfigurationChanged(newConfig)
         if (virtualDisplay != null) {
             handler.postDelayed({ rebuildCapture() }, 300)
-        } else if (voice != null) {
+        } else if (voice != null || subs != null) {
             handler.postDelayed({
                 readScreenSize()
                 voice?.onScreenChanged(screenW, screenH)
+                subs?.onScreenChanged(screenW, screenH)
             }, 300)
         }
     }
@@ -200,8 +217,9 @@ class OverlayService : Service() {
         )
         val text = when {
             screen && mic -> "Pantalla y micrófono activos"
-            screen -> "Mueve la lente sobre el texto en inglés"
-            else -> "Toca el 🎤 y habla en español"
+            screen -> "Mueve la lente sobre el texto a traducir"
+            subs != null -> "Subtítulos en vivo activos"
+            else -> "Toca el 🎤 y habla"
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Traductor activo")
@@ -253,7 +271,7 @@ class OverlayService : Service() {
         } catch (e: Exception) {
             // ya estaba detenida
         }
-        if (voice == null) stopSelf() else updateForeground(screen = false, mic = true)
+        refreshOrStop()
     }
 
     /** Cierra solo el modo de micrófono; si la lente sigue activa, el servicio continúa. */
@@ -261,7 +279,22 @@ class OverlayService : Service() {
         val v = voice ?: return
         voice = null
         v.destroy()
-        if (projection == null) stopSelf() else updateForeground(screen = true, mic = false)
+        refreshOrStop()
+    }
+
+    /** Cierra solo los subtítulos en vivo. */
+    private fun stopSubsMode() {
+        val sb = subs ?: return
+        subs = null
+        sb.destroy()
+        refreshOrStop()
+    }
+
+    /** Si ya no queda ningún modo activo, apaga el servicio; si no, ajusta la notificación. */
+    private fun refreshOrStop() {
+        val screen = projection != null
+        val mic = voice != null || subs != null
+        if (!screen && !mic) stopSelf() else updateForeground(screen, mic)
     }
 
     // ---------------------------------------------------------------- Captura de pantalla
@@ -322,6 +355,7 @@ class OverlayService : Service() {
         readScreenSize()
         if (oldW == screenW && oldH == screenH) return
         voice?.onScreenChanged(screenW, screenH)
+        subs?.onScreenChanged(screenW, screenH)
         removePopup()
         latestImage?.close()
         latestImage = null
@@ -782,6 +816,8 @@ class OverlayService : Service() {
         handler.removeCallbacksAndMessages(null)
         voice?.destroy()
         voice = null
+        subs?.destroy()
+        subs = null
         removePopup()
         lensView?.let {
             try {
@@ -804,7 +840,6 @@ class OverlayService : Service() {
         }
         projection = null
         recognizer.close()
-        translator.close()
         super.onDestroy()
     }
 
