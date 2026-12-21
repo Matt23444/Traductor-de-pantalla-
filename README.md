@@ -25,6 +25,7 @@ cada opción funciona por separado:
 **Flotantes** (se quedan sobre otras apps)
 - **📺 Traducir pantalla**: la lente flotante. Solo lee texto con alfabeto latino (inglés, francés, alemán…).
 - **🎤 Traducir con micrófono**: hablas en tu idioma y la app lo dice en voz alta en el otro.
+- **🔊 Hablar al receptor (altavoz)**: hablas en tu idioma y, tras una pausa, sale en voz alta a todo volumen en el idioma que elijas para quien tienes enfrente (tarjeta «Idioma del receptor»). Si hay auriculares conectados, el sonido sale por ellos. Al cerrarlo se restaura el volumen anterior.
 - **🎧 Subtítulos en vivo**: escucha lo que suena (video, serie, llamada) y muestra la traducción abajo.
   Funciona mejor con el sonido por los parlantes (no con auriculares). ⏸ pausa y ✕ cierra.
 

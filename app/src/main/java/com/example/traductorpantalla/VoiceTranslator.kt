@@ -40,6 +40,7 @@ import kotlin.math.abs
 class VoiceTranslator(
     private val context: Context,
     private val windowManager: WindowManager,
+    private val loud: Boolean = false,
     private val onClose: () -> Unit = {}
 ) {
 
@@ -47,7 +48,7 @@ class VoiceTranslator(
 
     private val handler = Handler(Looper.getMainLooper())
     private val mine = Prefs.mine(context)        // lo que hablas
-    private val foreign = Prefs.foreign(context)  // lo que se dice en voz alta
+    private val foreign = if (loud) Prefs.receiver(context) else Prefs.foreign(context)  // lo que se dice en voz alta
     private val translator: Translator = TranslatorHub.get(mine.code, foreign.code)
 
     private var recognizer: SpeechRecognizer? = null
@@ -169,7 +170,7 @@ class VoiceTranslator(
 
         try {
             windowManager.addView(tv, p)
-            status("Toca el 🎤 para hablar. Mantenlo presionado para cerrarlo.")
+            status(if (loud) "🔊 Habla y saldrá en voz alta en ${foreign.name}. Toca el 🎤; mantenlo presionado para cerrar." else "Toca el 🎤 para hablar. Mantenlo presionado para cerrarlo.")
         } catch (e: Exception) {
             bubble = null
         }
@@ -452,7 +453,31 @@ class VoiceTranslator(
         }
     }
 
+    private var savedVolume = -1
+
+    /** Modo altavoz: sube el volumen multimedia al máximo y avisa si hay auriculares conectados. */
+    private fun prepareLoud() {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (savedVolume < 0) savedVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+        val headset = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        if (headset) status("🎧 Hay auriculares conectados: la voz saldrá por ellos. Desconéctalos para usar el altavoz.", true)
+    }
+
+    private fun restoreVolume() {
+        if (savedVolume < 0) return
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
+        savedVolume = -1
+    }
+
     private fun speak(english: String) {
+        if (loud) prepareLoud()
         val engine = tts
         if (engine == null || !ttsReady) {
             status("No hay voz de ${foreign.name} instalada. Te abro la instalación de voces.")
@@ -496,6 +521,7 @@ class VoiceTranslator(
 
     fun destroy() {
         stop()
+        restoreVolume()
         resetRecognizer()
         tts?.shutdown()
         tts = null

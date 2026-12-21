@@ -40,6 +40,14 @@ object Prefs {
     fun foreign(c: Context): Lang =
         Langs.byCode(sp(c).getString("foreign", TranslateLanguage.ENGLISH))
 
+    /** Idioma del receptor (la persona que escucha por el altavoz). */
+    fun receiver(c: Context): Lang =
+        Langs.byCode(sp(c).getString("receiver", TranslateLanguage.ENGLISH))
+
+    fun setReceiver(c: Context, lang: Lang) {
+        sp(c).edit().putString("receiver", lang.code).apply()
+    }
+
     fun set(c: Context, mine: Lang, foreign: Lang) {
         sp(c).edit().putString("mine", mine.code).putString("foreign", foreign.code).apply()
     }

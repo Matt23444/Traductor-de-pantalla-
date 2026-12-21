@@ -56,6 +56,7 @@ class OverlayService : Service() {
 
     companion object {
         const val ACTION_START = "com.example.traductorpantalla.START"
+        const val EXTRA_LOUD = "loud"
         const val ACTION_START_SUBS = "com.example.traductorpantalla.START_SUBS"
         const val ACTION_START_MIC = "com.example.traductorpantalla.START_MIC"
         const val ACTION_STOP = "com.example.traductorpantalla.STOP"
@@ -170,7 +171,7 @@ class OverlayService : Service() {
                 }
                 updateForeground(screen = projection != null, mic = true)
                 readScreenSize()
-                voice = VoiceTranslator(this, windowManager) { handler.post { stopMicMode() } }
+                voice = VoiceTranslator(this, windowManager, intent.getBooleanExtra(EXTRA_LOUD, false)) { handler.post { stopMicMode() } }
                     .also { it.show(screenW, screenH) }
             }
 

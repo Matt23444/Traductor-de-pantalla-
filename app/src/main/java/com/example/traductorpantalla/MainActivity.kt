@@ -28,7 +28,7 @@ import androidx.core.content.ContextCompat
  */
 class MainActivity : ComponentActivity() {
 
-    private enum class Mode { SCREEN, MIC, SUBS }
+    private enum class Mode { SCREEN, MIC, SUBS, LOUD }
 
     /** Qué opción pidió el usuario; se recuerda mientras se piden los permisos. */
     private var pending: Mode? = null
@@ -125,6 +125,11 @@ class MainActivity : ComponentActivity() {
         column.addView(section("Flotantes (se quedan sobre otras apps)"))
         column.addView(menuCard("📺", "Traducir pantalla", "Una lente sobre el texto de juegos, videos o páginas. Modo AUTO y velocidad.", "#2563EB") { begin(Mode.SCREEN) })
         column.addView(menuCard("🎤", "Traducir con micrófono", "Hablas en tu idioma y la app lo dice en voz alta en el otro.", "#DB2777") { begin(Mode.MIC) })
+        column.addView(menuCard("🔊", "Hablar al receptor (altavoz)", "Hablas en tu idioma y tras una pausa sale en voz alta, a todo volumen, en el idioma de quien tienes enfrente.", "#16A34A") { begin(Mode.LOUD) })
+        val receiverCard = Ui.card(this)
+        receiverCard.addView(label("Idioma del receptor (para la opción de altavoz)"))
+        receiverCard.addView(Ui.langSpinner(this, Prefs.receiver(this)) { n -> Prefs.setReceiver(this, n) })
+        column.addView(receiverCard)
         column.addView(menuCard("🎧", "Subtítulos en vivo", "Escucha lo que suena (video, serie, llamada) y muestra la traducción abajo.", "#0D9488") { begin(Mode.SUBS) })
 
         column.addView(section("Herramientas"))
@@ -270,6 +275,10 @@ class MainActivity : ComponentActivity() {
             toast("El texto de la pantalla solo se puede leer en idiomas con alfabeto latino (inglés, francés, alemán…). Cambia «Idioma que quiero traducir».")
             return
         }
+        if (mode == Mode.LOUD && Prefs.receiver(this).code == mine.code) {
+            toast("El idioma del receptor debe ser distinto a «Mi idioma». Cámbialo en la tarjeta del altavoz.")
+            return
+        }
         pending = mode
         if (!Settings.canDrawOverlays(this)) {
             toast("Activa «Mostrar sobre otras apps» para esta app y vuelve a elegir la opción.")
@@ -291,7 +300,7 @@ class MainActivity : ComponentActivity() {
     private fun continueAfterNotifications() {
         when (pending) {
             Mode.SCREEN -> askScreenCapture()
-            Mode.MIC, Mode.SUBS -> {
+            Mode.MIC, Mode.SUBS, Mode.LOUD -> {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED
                 ) {
@@ -312,6 +321,7 @@ class MainActivity : ComponentActivity() {
     private fun startMic() {
         val action = if (pending == Mode.SUBS) OverlayService.ACTION_START_SUBS else OverlayService.ACTION_START_MIC
         val intent = Intent(this, OverlayService::class.java).setAction(action)
+            .putExtra(OverlayService.EXTRA_LOUD, pending == Mode.LOUD)
         ContextCompat.startForegroundService(this, intent)
         moveTaskToBack(true)
     }
